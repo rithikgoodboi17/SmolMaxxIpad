@@ -1,0 +1,47 @@
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          path: SmolMaxxIpad
+          fetch-depth: 0
+
+      - name: Build unsigned IPA
+        run: |
+          cd SmolMaxxIpad
+          # macos-latest has Xcode pre-installed
+          # Find the Xcode version
+          xcodebuild -version
+          # Build unsigned IPA
+          xcodebuild -project SmolMaxxIpad.xcodeproj -scheme SmolMaxxIpad -configuration Release -sdk iphoneos CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" build
+
+      - name: Package IPA
+        run: |
+          cd SmolMaxxIpad
+          APP_PATH=$(find . -name "SmolMaxxIpad.app" -type d | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "❌ Could not find built app"
+            exit 1
+          fi
+          echo "Found app at: $APP_PATH"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r SmolMaxxIpad.ipa Payload -x "*.DS_Store"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmolMaxxIpad
+          path: SmolMaxxIpad/SmolMaxxIpad.ipa
+          retention-days: 30

@@ -1,0 +1,32 @@
+name: SmolMaxxIpad
+options:
+  bundleIdPrefix: com.smolmaxx
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    GENERATE_INFOPLIST: NO
+targets:
+  SmolMaxxIpad:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smolmaxx.ipad
+        PRODUCT_NAME: SmolMaxxIpad
+        INFOPLIST_FILE: Sources/Info.plist
+        ENABLE_BITCODE: NO
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/SmolMaxxIpad-BridgingHeader.h
+        OTHER_LDFLAGS: []
+        OTHER_SWIFT_FLAGS: ["-DCODESIGNING_ALLOWED=NO"]
+    dependencies: []
