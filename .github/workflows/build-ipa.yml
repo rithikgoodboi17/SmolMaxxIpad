@@ -8,25 +8,41 @@ on:
 jobs:
   build-ipa:
     runs-on: macos-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
 
     steps:
+      - name: Cancel in-progress workflow runs
+        uses: styfle/cancel-workflow-action@1.1.3
+
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           path: SmolMaxxIpad
           fetch-depth: 0
 
+      - name: Install Xcode
+        uses: maxim-lobanov/setup-xcode@v2
+        with:
+          xcode-version: "15.4"
+
       - name: Build unsigned IPA
+        env:
+          CODE_SIGNING_ALLOWED: "NO"
+          CODE_SIGNING_REQUIRED: "NO"
+          CODE_SIGN_IDENTITY: ""
         run: |
           cd SmolMaxxIpad
-          # macos-latest has Xcode pre-installed
-          # Find the Xcode version
-          xcodebuild -version
-          # Build unsigned IPA
-          xcodebuild -project SmolMaxxIpad.xcodeproj -scheme SmolMaxxIpad -configuration Release -sdk iphoneos CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" build
+          xcodebuild -project SmolMaxxIpad.xcodeproj -scheme SmolMaxxIpad -configuration Release -sdk iphoneos \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            build
 
       - name: Package IPA
+        env:
+          CODE_SIGNING_ALLOWED: "NO"
+          CODE_SIGNING_REQUIRED: "NO"
+          CODE_SIGN_IDENTITY: ""
         run: |
           cd SmolMaxxIpad
           APP_PATH=$(find . -name "SmolMaxxIpad.app" -type d | head -1)
@@ -35,6 +51,7 @@ jobs:
             exit 1
           fi
           echo "Found app at: $APP_PATH"
+
           mkdir -p Payload
           cp -r "$APP_PATH" Payload/
           zip -r SmolMaxxIpad.ipa Payload -x "*.DS_Store"
