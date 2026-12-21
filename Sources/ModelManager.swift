@@ -12,13 +12,14 @@ struct WorkspaceMessage: Identifiable, Codable {
 final class WorkspaceStore: ObservableObject {
     @Published var messages: [WorkspaceMessage] = []
     @Published var modelName: String?
-    @Published var modelDetail = "Import a GGUF file to begin"
+    @Published var modelDetail = "Import a GGUF file or browse models"
     @Published var status: String?
     @Published var isModelLoaded = false
     @Published var isGenerating = false
     @Published var isLoadingModel = false
+    @Published var downloadingModelID: String?
+    @Published var downloadStatus: String?
     private let engine = LlamaEngine()
-
     private let messagesKey = "smolmax.chat.messages.v1"
     private let modelKey = "smolmax.model.filename.v1"
     private let modelFolder: URL
@@ -28,16 +29,28 @@ final class WorkspaceStore: ObservableObject {
         modelFolder = documents.appendingPathComponent("Models", isDirectory: true)
         try? FileManager.default.createDirectory(at: modelFolder, withIntermediateDirectories: true)
         if let data = UserDefaults.standard.data(forKey: messagesKey),
-           let saved = try? JSONDecoder().decode([WorkspaceMessage].self, from: data) {
-            messages = saved
-        }
-        if let filename = UserDefaults.standard.string(forKey: modelKey) {
-            let url = modelFolder.appendingPathComponent(filename)
-            if FileManager.default.fileExists(atPath: url.path) {
-                modelName = url.deletingPathExtension().lastPathComponent
-                let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-                modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values?.fileSize ?? 0), countStyle: .file)
-            }
+           let saved = try? JSONDecoder().decode([WorkspaceMessage].self, from: data) { messages = saved }
+        refreshInstalledModel()
+    }
+
+    func refreshInstalledModel() {
+        guard let filename = UserDefaults.standard.string(forKey: modelKey) else { return }
+        let url = modelFolder.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        modelName = url.deletingPathExtension().lastPathComponent
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+        modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values?.fileSize ?? 0), countStyle: .file)
+    }
+
+    var installedModelFilenames: Set<String> {
+        let files = (try? FileManager.default.contentsOfDirectory(at: modelFolder, includingPropertiesForKeys: nil)) ?? []
+        return Set(files.filter { $0.pathExtension.lowercased() == "gguf" }.map { $0.lastPathComponent })
+    }
+
+    var modelStorageUsed: Int64 {
+        let files = (try? FileManager.default.contentsOfDirectory(at: modelFolder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(Int64(0)) { total, url in
+            total + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
     }
 
@@ -61,24 +74,70 @@ final class WorkspaceStore: ObservableObject {
         }
         do {
             let destination = modelFolder.appendingPathComponent(source.lastPathComponent)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
+            if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
             try FileManager.default.copyItem(at: source, to: destination)
-            modelName = destination.deletingPathExtension().lastPathComponent
-            let values = try destination.resourceValues(forKeys: [.fileSizeKey])
-            modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values.fileSize ?? 0), countStyle: .file)
             UserDefaults.standard.set(destination.lastPathComponent, forKey: modelKey)
             isModelLoaded = false
+            refreshInstalledModel()
             status = "Model imported. Load it to start local inference."
-        } catch {
-            status = "Import failed: \(error.localizedDescription)"
+        } catch { status = "Import failed: \(error.localizedDescription)" }
+    }
+
+    func download(_ listing: ModelListing) {
+        guard downloadingModelID == nil else { return }
+        let destination = modelFolder.appendingPathComponent(listing.filename)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            selectInstalledModel(listing.filename)
+            return
         }
+        downloadingModelID = listing.id
+        downloadStatus = "Downloading \(listing.name)…"
+        status = nil
+        Task {
+            do {
+                let (temporaryURL, response) = try await URLSession.shared.download(from: listing.url)
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+                try FileManager.default.moveItem(at: temporaryURL, to: destination)
+                UserDefaults.standard.set(listing.filename, forKey: modelKey)
+                refreshInstalledModel()
+                downloadStatus = nil
+                downloadingModelID = nil
+                status = "Downloaded \(listing.name). It is selected; load it to start."
+            } catch {
+                downloadingModelID = nil
+                downloadStatus = nil
+                status = "Download failed: \(error.localizedDescription). Check your connection and try again."
+            }
+        }
+    }
+
+    func selectInstalledModel(_ filename: String) {
+        guard installedModelFilenames.contains(filename) else { return }
+        UserDefaults.standard.set(filename, forKey: modelKey)
+        isModelLoaded = false
+        refreshInstalledModel()
+        status = "Selected \(modelName ?? "model"). Load it to begin."
+    }
+
+    func deleteModel(_ filename: String) {
+        do {
+            try FileManager.default.removeItem(at: modelFolder.appendingPathComponent(filename))
+            if UserDefaults.standard.string(forKey: modelKey) == filename {
+                UserDefaults.standard.removeObject(forKey: modelKey)
+                modelName = nil
+                modelDetail = "Import a GGUF file or browse models"
+                isModelLoaded = false
+            }
+            status = "Model deleted from this iPad."
+        } catch { status = "Could not delete model: \(error.localizedDescription)" }
     }
 
     func loadModel(contextSize: Int, gpuLayers: Int) {
         guard let filename = UserDefaults.standard.string(forKey: modelKey) else {
-            status = "Import a GGUF model first."
+            status = "Choose or download a GGUF model first."
             return
         }
         guard !isLoadingModel, !isGenerating else {
@@ -109,14 +168,8 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func generate(_ prompt: String, contextSize: Int, maxTokens: Int, temperature: Double) {
-        guard !isLoadingModel else {
-            status = "Wait for the model to finish loading."
-            return
-        }
-        guard isModelLoaded else {
-            status = "Load your GGUF model before starting a conversation."
-            return
-        }
+        guard !isLoadingModel else { status = "Wait for the model to finish loading."; return }
+        guard isModelLoaded else { status = "Load your GGUF model before starting a conversation."; return }
         let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isGenerating else { return }
         addMessage(clean, isUser: true)
@@ -125,8 +178,6 @@ final class WorkspaceStore: ObservableObject {
         persist()
         isGenerating = true
         status = "Generating locally…"
-        // Reserve room for the requested completion and prompt framing.
-        // This is a conservative character estimate, not exact token accounting.
         let promptTokenBudget = max(128, contextSize - maxTokens - 64)
         let characterBudget = promptTokenBudget * 3
         let systemPrompt = "You are smolmax, a helpful assistant. Answer clearly and accurately.\n\n"
@@ -136,19 +187,14 @@ final class WorkspaceStore: ObservableObject {
             let role = message.isUser ? "User: " : "Assistant: "
             let line = role + message.text
             let cost = line.utf8.count + 1
-            if cost <= remaining {
-                selectedTurns.append(line)
-                remaining -= cost
-            } else if selectedTurns.isEmpty {
+            if cost <= remaining { selectedTurns.append(line); remaining -= cost }
+            else if selectedTurns.isEmpty {
                 let allowance = max(1, remaining - role.utf8.count)
                 selectedTurns.append(role + String(message.text.suffix(allowance)))
                 break
-            } else {
-                break
-            }
+            } else { break }
         }
-        let transcript = selectedTurns.reversed().joined(separator: "\n")
-        let input = systemPrompt + transcript + "\nAssistant:"
+        let input = systemPrompt + selectedTurns.reversed().joined(separator: "\n") + "\nAssistant:"
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
             let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature), onToken: { snapshot in
@@ -160,11 +206,8 @@ final class WorkspaceStore: ObservableObject {
             DispatchQueue.main.async {
                 self.isGenerating = false
                 if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
-                    if answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        self.messages.remove(at: index)
-                    } else {
-                        self.messages[index].text = answer
-                    }
+                    if answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.messages.remove(at: index) }
+                    else { self.messages[index].text = answer }
                 }
                 self.persist()
                 self.status = nil
