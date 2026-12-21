@@ -1,52 +1,39 @@
-# SmolMaxxIpad
+# SmolMaxx iPad
 
-**Run local AI models on your iPad Air M2 — weights stay on disk, only active pages in RAM.**
+A native iPad-first local AI workspace, designed for standard iPadOS sandboxing and LiveContainer-compatible unsigned IPA distribution.
 
-A native iOS/iPadOS app (SwiftUI + llama.cpp) that runs large language models locally on iPad with disk-backed model loading. Designed to run inside **LiveContainer** via **AltStore**, using the **Get More RAM** entitlement to raise the memory limit.
+## Current foundation build
 
-## What it does
+- SwiftUI iPad interface shell
+- Local GGUF file import into app-owned storage
+- Local chat history persistence
+- Model configuration UI scaffolding
+- GitHub Actions unsigned IPA packaging
 
-- Loads `.gguf` models from the app's Documents/Models folder
-- **mmap-backed weights**: model data stays on disk; only the pages actively used by inference are faulted into RAM
-- Runs fully locally — no server, no network required after download
-- Chat interface with system prompt, temperature, max tokens control
-- Import custom `.gguf` files from Files app / AirDrop / any file picker
-- Delete/unload models from the app
+**Important:** this foundation build does not yet contain a working llama.cpp inference engine. The legacy Objective-C++ wrapper used obsolete llama.cpp APIs and is intentionally excluded from this first clean Xcode build. Do not treat model import or the chat screen as proof that inference is working.
 
-## Requirements
+## Build
 
-- iPad Air M2 (or any iOS 16+ device)
-- **AltStore 2.2.1+** installed
-- **LiveContainer** sideloaded via AltStore
-- **Get More RAM** app installed and used to give LiveContainer the `com.apple.developer.kernel.increased-memory-limit` entitlement
-- iOS 16.0+
+GitHub Actions uses a macOS runner, XcodeGen and xcodebuild. Run **Build unsigned iPad IPA** from Actions or push to a supported branch. Download the `SmolMaxxIpad-unsigned-ipa` artifact.
 
-## Install steps
+## Memory-mapping reality
 
-1. Sideload LiveContainer via AltStore (see [LiveContainer Installation](https://livecontainer.github.io/docs/installation))
-2. Open LiveContainer Settings → **Import Certificate from AltStore/SideStore**
-3. Run **JIT-Less Mode Diagnose** until it passes
-4. Use **Get More RAM** to add the increased-memory-limit entitlement to LiveContainer's App ID, then reinstall LiveContainer
-5. Import the unsigned `SmolMaxxIpad.ipa` from this repo's Actions artifacts into LiveContainer
-6. Open the app inside LiveContainer, import your `.gguf` models
+The planned inference backend will use llama.cpp GGUF loading with mmap enabled. mmap lets the OS page model weights from the app's file storage on demand; it does not make the model's working set, KV cache, temporary buffers or Metal allocations free. iPadOS may still terminate an app under memory pressure. No private API or increased-memory entitlement is required by this project.
 
-## Custom models
+## Planned modules
 
-Put your own `.gguf` files in the app's Models folder (import via the app's file picker). Any GGUF-format model compatible with llama.cpp works — quantized Q4/Q5/Q8 recommended for iPad.
+1. llama.cpp iOS ARM64 + Metal backend, version-pinned and tested
+2. Context/GPU-layer controls and memory diagnostics
+3. LAN browser server with explicit opt-in, authentication and local-network permission
+4. Dictation, speech playback and camera-assisted vision
+5. Web research through a configurable search provider
+6. Image generation through a configured local or remote provider
+7. File export (PDF, Markdown, DOCX and PPTX)
+8. Optional account sync, with local-only mode remaining available
+9. AltSource JSON feed and signed/unsigned distribution notes
 
-## Build yourself
+Features that require remote services (web search, cloud image generation, cross-device account sync) will be opt-in and will not be represented as local inference.
 
-This repo builds unsigned IPAs via GitHub Actions on macOS runners — no Mac needed.
+## Security
 
-```bash
-# Fork this repo, then run the workflow manually from Actions tab
-# or push a commit to trigger it
-```
-
-See `.github/workflows/build-ipa.yml`.
-
-## Credits
-
-- llama.cpp: https://github.com/ggml-org/llama.cpp
-- smolmaxxing (inspiration): https://github.com/hyperionaidev/smolmaxxing
-- LiveContainer: https://github.com/LiveContainer/LiveContainer
+A LAN server must be opt-in, display its reachable address, require an access token, and support stopping the listener. Never expose a no-auth model endpoint to the local network. Account sync will require a backend and should not store credentials in the app bundle.
