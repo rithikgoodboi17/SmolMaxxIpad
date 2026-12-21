@@ -89,10 +89,19 @@ struct ContentView: View {
                     Text(store.modelDetail).font(.system(size: 11)).foregroundStyle(muted)
                 }
                 Spacer(minLength: 4)
-                Button { showImporter = true } label: {
-                    Text(store.modelName == nil ? "Import" : "Change").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(accent.opacity(0.12), in: Capsule())
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button { showImporter = true } label: {
+                        Text(store.modelName == nil ? "Import" : "Change").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(accent.opacity(0.12), in: Capsule())
+                    }
+                    if store.modelName != nil {
+                        Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? -1 : gpuLayers) } label: {
+                            Text(store.isModelLoaded ? "Loaded" : "Load model")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(store.isModelLoaded ? .green : ink)
+                        }
+                    }
                 }
             }
             HStack(spacing: 8) {
@@ -193,13 +202,16 @@ struct ContentView: View {
             TextField("Message smolmax…", text: $prompt, axis: .vertical)
                 .lineLimit(1...4).font(.system(size: 13)).foregroundStyle(ink)
             Button {
-                store.addMessage(prompt, isUser: true)
-                store.status = "The local inference backend is not connected in this build yet."
-                prompt = ""
+                if store.isGenerating {
+                    store.stopGeneration()
+                } else {
+                    store.generate(prompt, contextSize: contextTokens, maxTokens: maxOutput, temperature: temperature)
+                    prompt = ""
+                }
             } label: {
-                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                Image(systemName: store.isGenerating ? "stop.fill" : "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 34, height: 34).background(accent, in: Circle())
-            }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.disabled(!store.isGenerating && prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(Color(red: 0.10, green: 0.12, blue: 0.17), in: RoundedRectangle(cornerRadius: 17))
