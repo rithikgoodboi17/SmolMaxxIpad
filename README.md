@@ -47,3 +47,19 @@ This app does not request Apple's increased-memory entitlement. iPadOS does not 
 ## Still planned
 
 Secure opt-in LAN server, dictation and speech, camera vision, web research with citations, image generation, document export and optional account sync remain planned. These features are not presented as working until implemented and tested. Remote services will be opt-in and will not be described as local inference.
+
+
+## First-use guide (iPad)
+1. Open **Models**.
+2. Choose a small model first (recommended: Qwen 2.5 1.5B Q4_K_M) and tap **Get**. Keep the app open while it downloads.
+3. When the download finishes, return to **Home**.
+4. Tap **Load model** and wait for the status to say **Loaded**.
+5. Enter a message in the composer at the bottom and tap the up-arrow. Generation is local after the model is loaded.
+6. To change models, return to **Models**, tap **Select** beside another downloaded model, then go Home and tap **Load model**.
+
+The catalogue includes larger experimental GGUF entries. Their downloadable file size is not the same as total runtime memory: the model, context/KV cache, Metal allocations and app overhead all need RAM. On an 8 GB iPad Air, 7B and 8B Q4 models are risky, and 14B/32B Q4 models are not expected to fit. A catalogue entry is not a promise of successful loading. Start with 1.5B or 3B, 2K context and Auto GPU layers.
+
+## Catalogue notes
+- Model file sizes and performance ranges are approximate; download hosts can change their files.
+- 10B+ entries are included for discovery and are marked as not expected to run on this 8 GB iPad.
+- Liquid Glass uses native SwiftUI glass effects on supported OS versions and material fallbacks elsewhere.

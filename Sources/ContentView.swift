@@ -224,8 +224,15 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Models").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(ink)
                 Text("Discover local models for your iPad.").font(.system(size: 15)).foregroundStyle(muted)
-                Text("Five curated GGUF models · estimates are unverified until benchmarked on your device.").font(.system(size: 11)).foregroundStyle(muted)
+                Text("\(ModelCatalog.all.count) GGUF choices · device-fit warnings are shown on larger models.").font(.system(size: 11)).foregroundStyle(muted)
             }
+            VStack(alignment: .leading, spacing: 8) {
+                Label("How to get started", systemImage: "hand.tap").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                Text("1. Tap Get on a model and keep SmolMaxx open while it downloads.  2. When it says Downloaded, go to Home.  3. Tap Load model and wait for the Loaded status.  4. Type a message in the box at the bottom and tap the up arrow. Your prompts and replies then run on this iPad.")
+                    .font(.system(size: 11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+                Text("Recommended first download: Qwen 2.5 1.5B Q4. Start with a 2K context and Auto · 8 GPU layers.")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(accent)
+            }.padding(13).smolPanel(liquidGlassEnabled, cornerRadius: 15)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(muted)
                 TextField("Search models", text: $modelSearch).font(.system(size: 13)).foregroundStyle(ink)
@@ -260,6 +267,11 @@ struct ContentView: View {
                 }
             }
             Text(model.description).font(.system(size: 11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            if let warning = model.deviceWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Label(model.size, systemImage: "externaldrive").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 Text(model.quantization).font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
@@ -515,7 +527,7 @@ struct ContentView: View {
                         Text("2,048 tokens").tag(2048)
                     }
                     Toggle("Auto-load last selected model", isOn: $autoLoadLastModel)
-                    Text("This preference is saved; automatic loading at launch is not wired up yet.").font(.footnote).foregroundStyle(.secondary)
+                    Text("The app remembers this preference; automatic launch loading is not yet implemented.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Extended memory diagnostics") {
                     LabeledContent("Device physical memory", value: ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))
@@ -561,6 +573,7 @@ private extension View {
         }
     }
 
+    @ViewBuilder
     func smolGlass(_ enabled: Bool) -> some View {
         if enabled {
             if #available(iOS 26.0, *) {
