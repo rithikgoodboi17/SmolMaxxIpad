@@ -36,6 +36,7 @@ jobs:
       - name: Build for iPadOS (unsigned)
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild \
             -project SmolMaxxIpad.xcodeproj \
             -scheme SmolMaxxIpad \
