@@ -7,15 +7,15 @@
       "bundleIdentifier": "com.smolmaxx.ipad",
       "developerName": "SmolMaxx",
       "subtitle": "Private, on-device AI for iPad",
-      "localizedDescription": "A native iPad app for running compatible GGUF language models locally with llama.cpp and Metal. Early foundation build; check the project README for current capabilities and limitations.",
+      "localizedDescription": "A native iPad app for running compatible GGUF language models locally with llama.cpp and Metal. The current build is an early foundation; check the project README for implemented features and known limitations.",
       "tintColor": "#6D5DFB",
       "category": "utilities",
       "versions": [
         {
-          "version": "1.0.0",
-          "date": "2026-12-21T00:00:00Z",
+          "version": "1.0.40",
+          "date": "2026-12-21T09:30:05Z",
           "downloadURL": "https://github.com/rithikgoodboi17/SmolMaxxIpad/releases/latest/download/SmolMaxxIpad.ipa",
-          "size": 0,
+          "size": 3264380,
           "minOSVersion": "16.0"
         }
       ]
