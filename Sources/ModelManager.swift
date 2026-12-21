@@ -86,10 +86,10 @@ final class WorkspaceStore: ObservableObject {
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let ok = try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4)
+                try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4)
                 DispatchQueue.main.async {
-                    self.isModelLoaded = ok
-                    self.status = ok ? runtime.modelDescription : "Model load failed."
+                    self.isModelLoaded = true
+                    self.status = runtime.modelDescription
                 }
             } catch {
                 DispatchQueue.main.async {
