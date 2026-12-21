@@ -14,6 +14,9 @@ final class WorkspaceStore: ObservableObject {
     @Published var modelName: String?
     @Published var modelDetail = "Import a GGUF file to begin"
     @Published var status: String?
+    @Published var isModelLoaded = false
+    @Published var isGenerating = false
+    private let engine = LlamaEngine()
 
     private let messagesKey = "smolmax.chat.messages.v1"
     private let modelKey = "smolmax.model.filename.v1"
@@ -71,6 +74,42 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
+    func loadModel(contextSize: Int, gpuLayers: Int) {
+        guard let filename = UserDefaults.standard.string(forKey: modelKey) else { status = "Import a GGUF model first."; return }
+        let url = modelFolder.appendingPathComponent(filename)
+        status = "Loading model with mmap…"
+        let runtime = engine
+        DispatchQueue.global(qos: .userInitiated).async {
+            var error: NSError?
+            let ok = runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4, error: &error)
+            DispatchQueue.main.async {
+                self.isModelLoaded = ok
+                self.status = ok ? runtime.modelDescription : (error?.localizedDescription ?? "Model load failed.")
+            }
+        }
+    }
+
+    func generate(_ prompt: String, contextSize: Int, maxTokens: Int, temperature: Double) {
+        guard isModelLoaded else { status = "Load your GGUF model before starting a conversation."; return }
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !isGenerating else { return }
+        addMessage(clean, isUser: true)
+        isGenerating = true
+        status = "Generating locally…"
+        let prior = messages.suffix(12).map { ($0.isUser ? "User: " : "Assistant: ") + $0.text }.joined(separator: "\n")
+        let input = "You are smolmax, a helpful assistant.\n\n" + prior + "\nAssistant:"
+        let runtime = engine
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature))
+            DispatchQueue.main.async {
+                self.isGenerating = false
+                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.addMessage(answer, isUser: false) }
+                self.status = nil
+            }
+        }
+    }
+
+    func stopGeneration() { engine.stop(); status = "Stopping generation…" }
     private func persist() {
         guard let data = try? JSONEncoder().encode(messages) else { return }
         UserDefaults.standard.set(data, forKey: messagesKey)
