@@ -1,6 +1,4 @@
 #ifndef SmolMaxxIpad_BridgingHeader_h
 #define SmolMaxxIpad_BridgingHeader_h
-
-#include "LlamaWrapper.h"
-
+#import "LlamaEngine.h"
 #endif
