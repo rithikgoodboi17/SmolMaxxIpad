@@ -5,7 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, getter=isLoaded) BOOL loaded;
 @property(nonatomic, readonly) NSString *modelDescription;
 - (BOOL)loadModelAtPath:(NSString *)path contextSize:(uint32_t)contextSize gpuLayers:(int32_t)gpuLayers threads:(int32_t)threads error:(NSError **)error;
-- (NSString *)generate:(NSString *)prompt maxTokens:(int32_t)maxTokens temperature:(float)temperature;
+- (NSString *)generate:(NSString *)prompt maxTokens:(int32_t)maxTokens temperature:(float)temperature onToken:(void (^)(NSString *snapshot))onToken;
 - (void)stop;
 - (void)unload;
 @end

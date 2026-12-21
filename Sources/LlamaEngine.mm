@@ -48,7 +48,7 @@
     _description = [NSString stringWithFormat:@"Loaded · %llu parameters · mmap", (unsigned long long)llama_model_n_params(_model)];
     return YES;
 }
-- (NSString *)generate:(NSString *)prompt maxTokens:(int32_t)maxTokens temperature:(float)temperature {
+- (NSString *)generate:(NSString *)prompt maxTokens:(int32_t)maxTokens temperature:(float)temperature onToken:(void (^)(NSString *))onToken {
     if (![self isLoaded]) return @"No model loaded. Import and load a GGUF model first.";
     _cancelled.store(false);
     const llama_vocab *vocab = llama_model_get_vocab(_model);
@@ -75,7 +75,10 @@
         if (token == llama_vocab_eos(vocab) || token == llama_vocab_eot(vocab)) break;
         char piece[512];
         int32_t n = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, true);
-        if (n > 0) output.append(piece, (size_t)n);
+        if (n > 0) {
+            output.append(piece, (size_t)n);
+            if (onToken) onToken([NSString stringWithUTF8String:output.c_str()] ?: @"");
+        }
         batch = llama_batch_get_one(&token, 1);
         if (llama_decode(_context, batch) != 0) break;
     }

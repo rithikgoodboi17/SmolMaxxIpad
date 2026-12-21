@@ -120,6 +120,9 @@ final class WorkspaceStore: ObservableObject {
         let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isGenerating else { return }
         addMessage(clean, isUser: true)
+        let assistantID = UUID()
+        messages.append(WorkspaceMessage(id: assistantID, text: "", isUser: false))
+        persist()
         isGenerating = true
         status = "Generating locally…"
         // Reserve room for the requested completion and prompt framing.
@@ -148,12 +151,22 @@ final class WorkspaceStore: ObservableObject {
         let input = systemPrompt + transcript + "\nAssistant:"
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
-            let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature))
+            let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature), onToken: { snapshot in
+                DispatchQueue.main.async {
+                    guard let index = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
+                    self.messages[index].text = snapshot
+                }
+            })
             DispatchQueue.main.async {
                 self.isGenerating = false
-                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.addMessage(answer, isUser: false)
+                if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                    if answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.messages.remove(at: index)
+                    } else {
+                        self.messages[index].text = answer
+                    }
                 }
+                self.persist()
                 self.status = nil
             }
         }
