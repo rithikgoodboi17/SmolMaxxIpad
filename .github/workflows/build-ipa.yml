@@ -119,8 +119,8 @@ jobs:
           RELEASE_VERSION: 1.0.${{ github.run_number }}
         run: |
           set -euo pipefail
-          IPA_SIZE=$(stat -f%z dist/SmolMaxxIpad.ipa)
-          RELEASE_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "IPA_SIZE=$(stat -f%z dist/SmolMaxxIpad.ipa)" >> "$GITHUB_ENV"
+          echo "RELEASE_DATE=$(date -u +\"%Y-%m-%dT%H:%M:%SZ\")" >> "$GITHUB_ENV"
           python3 - <<'PY'
           import json, os
           feed = {
