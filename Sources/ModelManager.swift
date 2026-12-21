@@ -1,132 +1,78 @@
 import Foundation
 import SwiftUI
 
-@MainActor
-class ModelManager: ObservableObject {
-    @Published var models: [LLMModel] = []
-    @Published var currentModel: LLMModel?
-    @Published var isLoading = false
-    @Published var lastError: String?
-
-    private let wrapper = LlamaWrapper()
-    private let modelsDirectory: URL
-
-    init() {
-        // Get the app's documents directory for storing custom models
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        modelsDirectory = documents.appendingPathComponent("Models", isDirectory: true)
-
-        // Create Models directory if it doesn't exist
-        try? FileManager.default.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
-
-        // Scan for existing models
-        scanModels()
-
-        // Add a default model if none exist (user will add their own)
-        if models.isEmpty {
-            // Placeholder - user adds their own .gguf files
-        }
-    }
-
-    func scanModels() {
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(
-                at: modelsDirectory,
-                includingPropertiesForKeys: [.fileSizeKey, .creationDateKey],
-                options: [.skipsHiddenFiles]
-            )
-
-            models = contents
-                .filter { $0.pathExtension.lowercased() == "gguf" }
-                .map { url in
-                    let values = try? url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey])
-                    let size = values?.fileSize ?? 0
-                    return LLMModel(
-                        id: url.lastPathComponent,
-                        name: url.deletingPathExtension().lastPathComponent,
-                        path: url.path,
-                        size: Int64(size)
-                    )
-                }
-                .sorted { $0.name < $1.name }
-
-            objectWillChange.send()
-        } catch {
-            lastError = "Failed to scan models: \(error.localizedDescription)"
-        }
-    }
-
-    func importModel(from url: URL) async {
-        isLoading = true
-        defer { isLoading = false }
-
-        let destURL = modelsDirectory.appendingPathComponent(url.lastPathComponent)
-
-        do {
-            if FileManager.default.fileExists(atPath: destURL.path) {
-                try FileManager.default.removeItem(at: destURL)
-            }
-            try FileManager.default.copyItem(at: url, to: destURL)
-            scanModels()
-        } catch {
-            lastError = "Failed to import model: \(error.localizedDescription)"
-        }
-    }
-
-    func deleteModel(_ model: LLMModel) {
-        do {
-            try FileManager.default.removeItem(atPath: model.path)
-            scanModels()
-        } catch {
-            lastError = "Failed to delete model: \(error.localizedDescription)"
-        }
-    }
-
-    func loadModel(_ model: LLMModel) async -> Bool {
-        isLoading = true
-        defer { isLoading = false }
-
-        var error: NSError?
-        let success = wrapper.initWithModelPath(
-            model.path,
-            contextSize: 4096,
-            threads: 0, // auto
-            gpuLayers: 0, // CPU only for now
-            error: &error
-        )
-
-        if !success {
-            lastError = error?.localizedDescription ?? "Unknown error loading model"
-            return false
-        }
-
-        currentModel = model
-        return true
-    }
-
-    func chat(system: String, user: String, maxTokens: Int = 2048, temperature: Float = 0.7) -> String {
-        return wrapper.chatWithSystem(system, userMessage: user, maxTokens: maxTokens, temperature: temperature)
-    }
-
-    func cancel() {
-        wrapper.cancelGeneration()
-    }
-
-    func unloadModel() {
-        wrapper.releaseModel()
-        currentModel = nil
-    }
+struct WorkspaceMessage: Identifiable, Codable {
+    var id = UUID()
+    var text: String
+    var isUser: Bool
+    var createdAt = Date()
 }
 
-struct LLMModel: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let path: String
-    let size: Int64
+@MainActor
+final class WorkspaceStore: ObservableObject {
+    @Published var messages: [WorkspaceMessage] = []
+    @Published var modelName: String?
+    @Published var modelDetail = "Import a GGUF file to begin"
+    @Published var status: String?
 
-    var formattedSize: String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: size)
+    private let messagesKey = "smolmax.chat.messages.v1"
+    private let modelKey = "smolmax.model.filename.v1"
+    private let modelFolder: URL
+
+    init() {
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        modelFolder = documents.appendingPathComponent("Models", isDirectory: true)
+        try? FileManager.default.createDirectory(at: modelFolder, withIntermediateDirectories: true)
+        if let data = UserDefaults.standard.data(forKey: messagesKey),
+           let saved = try? JSONDecoder().decode([WorkspaceMessage].self, from: data) {
+            messages = saved
+        }
+        if let filename = UserDefaults.standard.string(forKey: modelKey) {
+            let url = modelFolder.appendingPathComponent(filename)
+            if FileManager.default.fileExists(atPath: url.path) {
+                modelName = url.deletingPathExtension().lastPathComponent
+                let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+                modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values?.fileSize ?? 0), countStyle: .file)
+            }
+        }
+    }
+
+    func addMessage(_ text: String, isUser: Bool) {
+        messages.append(WorkspaceMessage(text: text, isUser: isUser))
+        persist()
+    }
+
+    func clearChat() {
+        messages.removeAll()
+        persist()
+        status = nil
+    }
+
+    func importModel(_ source: URL) {
+        let granted = source.startAccessingSecurityScopedResource()
+        defer { if granted { source.stopAccessingSecurityScopedResource() } }
+        guard source.pathExtension.lowercased() == "gguf" else {
+            status = "Please choose a .gguf model file."
+            return
+        }
+        do {
+            let destination = modelFolder.appendingPathComponent(source.lastPathComponent)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: source, to: destination)
+            modelName = destination.deletingPathExtension().lastPathComponent
+            let values = try destination.resourceValues(forKeys: [.fileSizeKey])
+            modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values.fileSize ?? 0), countStyle: .file)
+            UserDefaults.standard.set(destination.lastPathComponent, forKey: modelKey)
+            status = "Model imported. Inference support is being integrated."
+        } catch {
+            status = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func persist() {
+        guard let data = try? JSONEncoder().encode(messages) else { return }
+        UserDefaults.standard.set(data, forKey: messagesKey)
     }
 }
