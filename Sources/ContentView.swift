@@ -1,168 +1,224 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @StateObject private var modelManager = ModelManager()
-    @State private var showingImporter = false
-    @State private var chatInput = ""
-    @State private var messages: [ChatMessage] = []
+    @StateObject private var store = WorkspaceStore()
+    @State private var prompt = ""
+    @State private var showImporter = false
+    @State private var showSettings = false
+    @State private var selectedTab = "Chat"
 
-    struct ChatMessage: Identifiable {
-        let id = UUID()
-        let text: String
-        let isUser: Bool
-    }
+    private let ink = Color(red: 0.88, green: 0.91, blue: 0.98)
+    private let muted = Color(red: 0.48, green: 0.54, blue: 0.65)
+    private let accent = Color(red: 0.43, green: 0.66, blue: 1.0)
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                // Model selector section
-                VStack {
-                    Text("Models")
-                        .font(.headline)
-                        .padding(.top)
-
-                    List {
-                        ForEach(modelManager.models) { model in
-                            ModelRow(model: model, isSelected: modelManager.currentModel?.id == model.id) {
-                                Task {
-                                    await modelManager.loadModel(model)
-                                }
-                            }
-                        }
-                        .onDelete { indexSet in
-                            for index in indexSet {
-                                modelManager.deleteModel(modelManager.models[index])
-                            }
-                        }
-                    }
-
-                    Button("Import Custom Model (.gguf)") {
-                        showingImporter = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .padding()
-                }
-
-                Divider()
-
-                // Chat interface
-                ScrollViewReader { proxy in
+        NavigationStack {
+            ZStack {
+                Color(red: 0.045, green: 0.055, blue: 0.085).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    header
                     ScrollView {
-                        LazyVStack(spacing: 12) {
-                            ForEach(messages) { message in
-                                ChatBubble(message: message)
-                            }
+                        VStack(alignment: .leading, spacing: 20) {
+                            modelPanel
+                            if selectedTab == "Chat" { chatPanel }
+                            else { toolsPanel }
                         }
-                        .padding()
+                        .padding(.horizontal, 18)
+                        .padding(.top, 14)
+                        .padding(.bottom, 24)
                     }
+                    composer
                 }
-
-                HStack {
-                    TextField("Type a message...", text: $chatInput)
-                        .textFieldStyle(.roundedBorder)
-
-                    Button("Send") {
-                        sendMessage()
-                    }
-                    .disabled(chatInput.isEmpty || modelManager.currentModel == nil)
-                }
-                .padding()
             }
-            .navigationTitle("SmolMaxxIpad")
-            .navigationBarItems(trailing: Button("Unload Model") {
-                modelManager.unloadModel()
-            })
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false
-            ) { result in
-                handleFileImport(result)
-            }
-            .alert("Error", isPresented: .constant(modelManager.lastError != nil)) {
-                Button("OK") {
-                    modelManager.lastError = nil
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showSettings) { settingsSheet }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first { store.importModel(url) }
+                case .failure(let error): store.status = error.localizedDescription
                 }
-            } message: {
-                Text(modelManager.lastError ?? "")
             }
         }
+        .preferredColorScheme(.dark)
     }
 
-    func sendMessage() {
-        let message = chatInput
-        chatInput = ""
-
-        messages.append(ChatMessage(text: message, isUser: true))
-
-        Task {
-            let response = modelManager.chat(
-                system: "You are a helpful assistant running locally on iPad.",
-                user: message
-            )
-            messages.append(ChatMessage(text: response, isUser: false))
-        }
-    }
-
-    func handleFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            if let url = urls.first {
-                Task {
-                    await modelManager.importModel(from: url)
-                }
+    private var header: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 13).fill(accent.opacity(0.17)).frame(width: 42, height: 42)
+                Image(systemName: "waveform.path").font(.system(size: 20, weight: .semibold)).foregroundStyle(accent)
             }
-        case .failure(let error):
-            modelManager.lastError = error.localizedDescription
-        }
-    }
-}
-
-struct ModelRow: View {
-    let model: LLMModel
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(model.name)
-                    .font(.headline)
-                Text(model.formattedSize)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("smolmax").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text("LOCAL INTELLIGENCE").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(muted)
             }
             Spacer()
-            if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundColor(.blue)
+            Button { showSettings = true } label: {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(ink).frame(width: 42, height: 42)
+                    .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 13))
             }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
+            Button { showImporter = true } label: {
+                Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.black).frame(width: 42, height: 42)
+                    .background(accent, in: RoundedRectangle(cornerRadius: 13))
+            }
+        }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 14)
     }
-}
 
-struct ChatBubble: View {
-    let message: ChatMessage
-
-    var body: some View {
-        HStack {
-            if message.isUser {
+    private var modelPanel: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Label("MODEL WORKSPACE", systemImage: "cpu").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundStyle(muted)
                 Spacer()
-                Text(message.text)
-                    .padding()
-                    .background(Color.blue)
-                    .foregroundColor(.white)
-                    .cornerRadius(10)
+                Text("ON DEVICE").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(Color.green)
+            }
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 12).fill(accent.opacity(0.13)).frame(width: 46, height: 46)
+                    .overlay(Image(systemName: "cube.transparent").font(.system(size: 21)).foregroundStyle(accent))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.modelName ?? "No model selected").font(.system(size: 15, weight: .semibold)).foregroundStyle(ink)
+                    Text(store.modelDetail).font(.system(size: 11)).foregroundStyle(muted)
+                }
+                Spacer(minLength: 4)
+                Button { showImporter = true } label: {
+                    Text(store.modelName == nil ? "Import" : "Change").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(accent.opacity(0.12), in: Capsule())
+                }
+            }
+            HStack(spacing: 8) {
+                metric("CONTEXT", value: "4K")
+                metric("GPU LAYERS", value: "Auto")
+                metric("MODE", value: "Local")
+            }
+            Text("Inference engine integration is being built; model import is available in this foundation version.")
+                .font(.system(size: 10)).foregroundStyle(muted)
+        }
+        .padding(16).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 19))
+        .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.055), lineWidth: 1))
+    }
+
+    private func metric(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 8, weight: .bold)).tracking(0.8).foregroundStyle(muted)
+            Text(value).font(.system(size: 12, weight: .semibold)).foregroundStyle(ink)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var chatPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Conversation").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Spacer()
+                Button("New chat") { store.clearChat() }.font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
+            }
+            if store.messages.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("A little more room to think.").font(.system(size: 25, weight: .semibold, design: .rounded)).foregroundStyle(ink)
+                    Text("Your private, on-device AI workspace. Import a GGUF model to prepare your local setup.")
+                        .font(.system(size: 13)).foregroundStyle(muted).lineSpacing(4)
+                    HStack(spacing: 8) {
+                        suggestion("Explain a concept", icon: "sparkles")
+                        suggestion("Summarize a file", icon: "doc.text")
+                    }
+                }.padding(.vertical, 18)
             } else {
-                Text(message.text)
-                    .padding()
-                    .background(Color.gray.opacity(0.2))
-                    .foregroundColor(.primary)
-                    .cornerRadius(10)
-                Spacer()
+                ForEach(store.messages) { message in
+                    HStack {
+                        if message.isUser { Spacer(minLength: 35) }
+                        Text(message.text).font(.system(size: 13)).foregroundStyle(ink).padding(13)
+                            .background(message.isUser ? accent.opacity(0.2) : Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                        if !message.isUser { Spacer(minLength: 35) }
+                    }
+                }
+            }
+            if let status = store.status {
+                Text(status).font(.system(size: 10)).foregroundStyle(.orange)
             }
         }
+        .padding(16).background(Color(red: 0.065, green: 0.078, blue: 0.115), in: RoundedRectangle(cornerRadius: 19))
+    }
+
+    private func suggestion(_ title: String, icon: String) -> some View {
+        Button { prompt = title } label: {
+            Label(title, systemImage: icon).font(.system(size: 10, weight: .medium))
+                .foregroundStyle(ink).padding(10).background(Color.white.opacity(0.06), in: Capsule())
+        }
+    }
+
+    private var toolsPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Studio").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(ink)
+            toolRow("Web research", "Search the web and cite sources", "globe", enabled: false)
+            toolRow("Voice & dictation", "Speak naturally to your assistant", "waveform", enabled: false)
+            toolRow("Camera vision", "Share what your camera sees", "camera", enabled: false)
+            toolRow("Create files", "Documents, slides and images", "doc.badge.plus", enabled: false)
+            toolRow("Local web server", "Open your iPad workspace in a browser", "network", enabled: false)
+            Text("These modules are planned; they are not enabled in this foundation build.")
+                .font(.system(size: 11)).foregroundStyle(muted).padding(.top, 4)
+        }
+        .padding(16).background(Color(red: 0.065, green: 0.078, blue: 0.115), in: RoundedRectangle(cornerRadius: 19))
+    }
+
+    private func toolRow(_ title: String, _ detail: String, _ icon: String, enabled: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 17)).foregroundStyle(accent).frame(width: 38, height: 38)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                Text(detail).font(.system(size: 10)).foregroundStyle(muted)
+            }
+            Spacer()
+            Text("PLANNED").font(.system(size: 8, weight: .bold)).tracking(0.8).foregroundStyle(muted)
+        }.padding(.vertical, 3)
+    }
+
+    private var composer: some View {
+        HStack(spacing: 10) {
+            Button { showImporter = true } label: {
+                Image(systemName: "paperclip").font(.system(size: 17)).foregroundStyle(muted).frame(width: 34, height: 42)
+            }
+            TextField("Message smolmax…", text: $prompt, axis: .vertical)
+                .lineLimit(1...4).font(.system(size: 13)).foregroundStyle(ink)
+            Button {
+                store.addMessage(prompt, isUser: true)
+                store.status = "The local inference backend is not connected in this build yet."
+                prompt = ""
+            } label: {
+                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                    .frame(width: 34, height: 34).background(accent, in: Circle())
+            }.disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Color(red: 0.10, green: 0.12, blue: 0.17), in: RoundedRectangle(cornerRadius: 17))
+        .overlay(RoundedRectangle(cornerRadius: 17).stroke(Color.white.opacity(0.07), lineWidth: 1))
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+    }
+
+    private var settingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Inference") {
+                    LabeledContent("Backend", value: "llama.cpp (planned)")
+                    LabeledContent("Memory mapping", value: "mmap (planned)")
+                    LabeledContent("GPU acceleration", value: "Metal (planned)")
+                }
+                Section("Privacy") {
+                    LabeledContent("Chat storage", value: "On this iPad")
+                    LabeledContent("Cloud account", value: "Not connected")
+                }
+                Section {
+                    Text("This build intentionally uses standard app sandbox permissions. No private APIs or increased-memory entitlement are requested.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } } }
+        }.preferredColorScheme(.dark)
     }
 }
