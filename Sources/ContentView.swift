@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("smolmax.chat.font") private var chatFontSize = 13.0
     @AppStorage("smolmax.compact.chat") private var compactChat = false
     @AppStorage("smolmax.auto.load") private var autoLoadLastModel = false
+    @AppStorage("smolmax.liquid.glass") private var liquidGlassEnabled = true
 
     private let ink = Color(red: 0.88, green: 0.91, blue: 0.98)
     private let muted = Color(red: 0.48, green: 0.54, blue: 0.65)
@@ -109,6 +110,7 @@ struct ContentView: View {
                         .foregroundStyle(selectedTab == tab ? .black : muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 10)
                         .background(selectedTab == tab ? accent : Color.white.opacity(0.045), in: Capsule())
+                        .smolGlass(liquidGlassEnabled)
                 }
             }
         }.padding(.horizontal, 18).padding(.bottom, 5)
@@ -389,6 +391,8 @@ struct ContentView: View {
         NavigationStack {
             Form {
                 Section("Appearance") {
+                    Toggle("Liquid Glass", isOn: $liquidGlassEnabled)
+                    Text("Uses native Liquid Glass controls where supported, with a material fallback on older iPads.").font(.footnote).foregroundStyle(.secondary)
                     Picker("Theme", selection: $appearance) {
                         Text("Dark").tag("Dark")
                         Text("Light").tag("Light")
@@ -462,5 +466,21 @@ struct ContentView: View {
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showSettings = false } } }
         }.preferredColorScheme(appearance == "System" ? nil : (appearance == "Light" ? .light : .dark))
+    }
+}
+
+
+private extension View {
+    @ViewBuilder
+    func smolGlass(_ enabled: Bool) -> some View {
+        if enabled {
+            if #available(iOS 26.0, *) {
+                self.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
+            } else {
+                self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        } else {
+            self
+        }
     }
 }

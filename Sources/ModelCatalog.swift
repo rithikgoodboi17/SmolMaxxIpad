@@ -21,3 +21,9 @@ struct ModelListing: Identifiable {
         ModelListing(id: "qwen3", name: "Qwen 2.5 3B Instruct", family: "Qwen", parameters: "3B", quantization: "Q4_K_M", size: "2.1 GB", description: "More capable, but uses more memory and may run slower. Try after smaller models.", url: URL(string: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf")!, filename: "qwen2.5-3b-instruct-q4_k_m.gguf", recommended: false, useCase: "Higher capability")
     ]
 }
+
+
+// Stable namespace used by the SwiftUI storefront.
+enum ModelCatalog {
+    static var all: [ModelListing] { ModelListing.all }
+}
