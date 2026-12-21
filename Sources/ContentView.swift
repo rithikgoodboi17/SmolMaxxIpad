@@ -210,10 +210,46 @@ struct ContentView: View {
     private var settingsSheet: some View {
         NavigationStack {
             Form {
-                Section("Inference") {
-                    LabeledContent("Backend", value: "llama.cpp (planned)")
-                    LabeledContent("Memory mapping", value: "mmap (planned)")
-                    LabeledContent("GPU acceleration", value: "Metal (planned)")
+                Section("Runtime controls") {
+                    Picker("Context window", selection: $contextTokens) {
+                        Text("1K · low memory").tag(1024)
+                        Text("2K · recommended").tag(2048)
+                        Text("4K · balanced").tag(4096)
+                        Text("8K · high memory").tag(8192)
+                    }
+                    Picker("GPU layers", selection: $gpuLayers) {
+                        Text("Auto").tag(0)
+                        Text("8").tag(8)
+                        Text("16").tag(16)
+                        Text("24").tag(24)
+                        Text("32").tag(32)
+                    }
+                    Picker("Thinking mode", selection: $thinkingMode) {
+                        Text("Fast").tag("Fast")
+                        Text("Balanced").tag("Balanced")
+                        Text("Deep").tag("Deep")
+                        Text("Auto").tag("Auto")
+                    }
+                    VStack(alignment: .leading) {
+                        HStack { Text("Temperature"); Spacer(); Text(temperature, format: .number.precision(.fractionLength(2))) }
+                        Slider(value: $temperature, in: 0...1.5, step: 0.05)
+                    }
+                    Picker("Max output", selection: $maxOutput) {
+                        Text("256 tokens").tag(256)
+                        Text("512 tokens").tag(512)
+                        Text("1,024 tokens").tag(1024)
+                        Text("2,048 tokens").tag(2048)
+                    }
+                }
+                Section("Long conversation memory") {
+                    Toggle("Summarize older turns", isOn: $summarizeHistory)
+                    Text("This preference will control rolling-summary memory once local inference is connected. It does not increase the model context window.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Runtime status") {
+                    LabeledContent("Engine", value: "llama.cpp integration pending")
+                    LabeledContent("Model files", value: "Stored on this iPad")
+                    LabeledContent("Metal", value: "Not active yet")
                 }
                 Section("Privacy") {
                     LabeledContent("Chat storage", value: "On this iPad")
