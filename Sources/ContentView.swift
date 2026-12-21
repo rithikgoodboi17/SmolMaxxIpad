@@ -82,14 +82,6 @@ struct ContentView: View {
         }
         .preferredColorScheme(appearance == "System" ? nil : (appearance == "Light" ? .light : .dark))
         .tint(accent)
-        .onAppear {
-            if UserDefaults.standard.string(forKey: "smolmax.agent.prompt") == nil {
-                UserDefaults.standard.set(selectedAgent.systemPrompt, forKey: "smolmax.agent.prompt")
-            }
-            if autoLoadLastModel && store.modelName != nil && !store.isModelLoaded && !store.isLoadingModel {
-                store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers)
-            }
-        }
     }
 
     private var header: some View {
@@ -107,10 +99,11 @@ struct ContentView: View {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(ink).frame(width: 42, height: 42)
                     .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 13))
+                    .smolGlass(liquidGlassEnabled)
             }
             Button { showImporter = true } label: {
                 Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black).frame(width: 42, height: 42).background(accent, in: RoundedRectangle(cornerRadius: 13))
+                    .foregroundStyle(.black).frame(width: 42, height: 42).background(accent, in: RoundedRectangle(cornerRadius: 13)).smolGlass(liquidGlassEnabled)
             }
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 12)
     }
@@ -270,9 +263,20 @@ struct ContentView: View {
             HStack {
                 Label(model.size, systemImage: "externaldrive").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 Text(model.quantization).font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
-                Text("Est. " + model.estimatedSpeed).font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
+                Text(store.benchmarkSpeeds[model.filename].map { String(format: "Measured %.1f tok/s", $0) } ?? ("Est. " + model.estimatedSpeed)).font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
                 Spacer()
                 downloadButton(model)
+            }
+            if store.installedModelFilenames.contains(model.filename),
+               UserDefaults.standard.string(forKey: "smolmax.model.filename.v1") == model.filename,
+               store.isModelLoaded {
+                Button {
+                    store.benchmarkCurrentModel()
+                } label: {
+                    Label("Run on-device speed test", systemImage: "speedometer")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .disabled(store.isGenerating)
             }
         }.padding(13).smolPanel(liquidGlassEnabled, cornerRadius: 15)
     }

@@ -20,6 +20,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var downloadingModelID: String?
     @Published var downloadStatus: String?
     @Published var lastTokensPerSecond: Double?
+    @Published var benchmarkSpeeds: [String: Double] = [:]
     private let engine = LlamaEngine()
     private let messagesKey = "smolmax.chat.messages.v1"
     private let modelKey = "smolmax.model.filename.v1"
@@ -33,6 +34,7 @@ final class WorkspaceStore: ObservableObject {
            let saved = try? JSONDecoder().decode([WorkspaceMessage].self, from: data) { messages = saved }
         refreshInstalledModel()
         lastTokensPerSecond = UserDefaults.standard.object(forKey: "smolmax.last.tps") as? Double
+        benchmarkSpeeds = UserDefaults.standard.dictionary(forKey: "smolmax.model.benchmarks") as? [String: Double] ?? [:]
     }
 
     func refreshInstalledModel() {
@@ -182,7 +184,7 @@ final class WorkspaceStore: ObservableObject {
         status = "Generating locally…"
         let promptTokenBudget = max(128, contextSize - maxTokens - 64)
         let characterBudget = promptTokenBudget * 3
-        let systemPrompt = "You are smolmax, a helpful assistant. Answer clearly and accurately.\n\n"
+        let systemPrompt = (UserDefaults.standard.string(forKey: "smolmax.agent.prompt") ?? "You are smolmax, a helpful assistant. Answer clearly and accurately.") + "\n\n"
         var selectedTurns: [String] = []
         var remaining = max(256, characterBudget - systemPrompt.utf8.count - 32)
         for message in messages.suffix(24).reversed() {
@@ -198,6 +200,7 @@ final class WorkspaceStore: ObservableObject {
         }
         let input = systemPrompt + selectedTurns.reversed().joined(separator: "\n") + "\nAssistant:"
         let runtime = engine
+        let benchmarkFilename = UserDefaults.standard.string(forKey: modelKey)
         let generationStarted = Date()
         var emittedPieces = 0
         DispatchQueue.global(qos: .userInitiated).async {
@@ -217,10 +220,49 @@ final class WorkspaceStore: ObservableObject {
                 self.persist()
                 let elapsed = max(Date().timeIntervalSince(generationStarted), 0.001)
                 if emittedPieces > 0 {
-                    self.lastTokensPerSecond = Double(emittedPieces) / elapsed
-                    UserDefaults.standard.set(self.lastTokensPerSecond, forKey: "smolmax.last.tps")
+                    let measuredSpeed = Double(emittedPieces) / elapsed
+                    self.lastTokensPerSecond = measuredSpeed
+                    UserDefaults.standard.set(measuredSpeed, forKey: "smolmax.last.tps")
+                    if let filename = benchmarkFilename {
+                        self.benchmarkSpeeds[filename] = measuredSpeed
+                        UserDefaults.standard.set(self.benchmarkSpeeds, forKey: "smolmax.model.benchmarks")
+                    }
                 }
                 self.status = nil
+            }
+        }
+    }
+
+    func benchmarkCurrentModel() {
+        guard isModelLoaded, !isGenerating, !isLoadingModel else {
+            status = "Load a model and finish current generation before benchmarking."
+            return
+        }
+        let filename = UserDefaults.standard.string(forKey: modelKey)
+        let runtime = engine
+        let started = Date()
+        var emittedPieces = 0
+        isGenerating = true
+        status = "Running a short local speed test…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = runtime.generate("Write a concise explanation of how a rainbow forms.", maxTokens: 96, temperature: 0.2, onToken: { _ in
+                emittedPieces += 1
+            })
+            DispatchQueue.main.async {
+                self.isGenerating = false
+                let elapsed = max(Date().timeIntervalSince(started), 0.001)
+                if emittedPieces > 0 {
+                    let speed = Double(emittedPieces) / elapsed
+                    self.lastTokensPerSecond = speed
+                    UserDefaults.standard.set(speed, forKey: "smolmax.last.tps")
+                    if let filename {
+                        self.benchmarkSpeeds[filename] = speed
+                        UserDefaults.standard.set(self.benchmarkSpeeds, forKey: "smolmax.model.benchmarks")
+                    }
+                    self.status = String(format: "Benchmark complete · %.1f tokens/sec", speed)
+                } else {
+                    self.status = "Benchmark did not generate tokens. Check model status and try again."
+                }
             }
         }
     }
