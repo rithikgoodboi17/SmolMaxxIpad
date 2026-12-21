@@ -18,10 +18,6 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-        excludes:
-          - LlamaWrapper.mm
-          - LlamaWrapper.h
-          - SmolMaxxIpad-BridgingHeader.h
     settings:
       base:
         PRODUCT_NAME: SmolMaxxIpad
@@ -31,3 +27,22 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         ENABLE_BITCODE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/SmolMaxxIpad-BridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/build/llama.cpp/include"
+          - "$(SRCROOT)/build/llama.cpp/ggml/include"
+        LIBRARY_SEARCH_PATHS:
+          - "$(SRCROOT)/build/llama-build/src"
+          - "$(SRCROOT)/build/llama-build/ggml/src"
+          - "$(SRCROOT)/build/llama-build/ggml/src/ggml-metal"
+          - "$(SRCROOT)/build/llama-build/ggml/src/ggml-cpu"
+        OTHER_LDFLAGS:
+          - "-llama"
+          - "-lggml"
+          - "-lggml-base"
+          - "-lggml-cpu"
+          - "-lggml-metal"
+          - "-framework"
+          - "Metal"
+          - "-framework"
+          - "Accelerate"
