@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var selectedTab = "Home"
     @State private var modelSearch = ""
+    @State private var agentSearch = ""
+    @AppStorage("smolmax.agent.id") private var selectedAgentID = "tutor-1"
     @AppStorage("smolmax.context.tokens") private var contextTokens = 2048
     @AppStorage("smolmax.gpu.layers") private var gpuLayers = 0
     @AppStorage("smolmax.thinking.mode") private var thinkingMode = "Balanced"
@@ -21,8 +23,13 @@ struct ContentView: View {
     @AppStorage("smolmax.auto.load") private var autoLoadLastModel = false
     @AppStorage("smolmax.liquid.glass") private var liquidGlassEnabled = true
 
-    private let ink = Color(red: 0.88, green: 0.91, blue: 0.98)
-    private let muted = Color(red: 0.48, green: 0.54, blue: 0.65)
+    private var ink: Color { .primary }
+    private var muted: Color { .secondary }
+    private var selectedAgent: AgentPreset { AgentCatalog.all.first(where: { $0.id == selectedAgentID }) ?? AgentCatalog.all[0] }
+    private var filteredAgents: [AgentPreset] {
+        guard !agentSearch.isEmpty else { return AgentCatalog.all }
+        return AgentCatalog.all.filter { $0.name.localizedCaseInsensitiveContains(agentSearch) || $0.category.localizedCaseInsensitiveContains(agentSearch) || $0.description.localizedCaseInsensitiveContains(agentSearch) }
+    }
     private var accent: Color {
         switch accentChoice {
         case "Purple": return Color(red: 0.68, green: 0.52, blue: 1)
@@ -44,13 +51,14 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(red: 0.045, green: 0.055, blue: 0.085).ignoresSafeArea()
+                Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
                 VStack(spacing: 0) {
                     header
                     navigationTabs
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             if selectedTab == "Models" { modelStorePanel }
+                            else if selectedTab == "Agents" { agentsPanel }
                             else if selectedTab == "Studio" { toolsPanel }
                             else {
                                 modelPanel
@@ -74,6 +82,14 @@ struct ContentView: View {
         }
         .preferredColorScheme(appearance == "System" ? nil : (appearance == "Light" ? .light : .dark))
         .tint(accent)
+        .onAppear {
+            if UserDefaults.standard.string(forKey: "smolmax.agent.prompt") == nil {
+                UserDefaults.standard.set(selectedAgent.systemPrompt, forKey: "smolmax.agent.prompt")
+            }
+            if autoLoadLastModel && store.modelName != nil && !store.isModelLoaded && !store.isLoadingModel {
+                store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers)
+            }
+        }
     }
 
     private var header: some View {
@@ -101,10 +117,10 @@ struct ContentView: View {
 
     private var navigationTabs: some View {
         HStack(spacing: 7) {
-            ForEach(["Home", "Models", "Studio"], id: \.self) { tab in
+            ForEach(["Home", "Models", "Agents", "Studio"], id: \.self) { tab in
                 Button { selectedTab = tab } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: tab == "Home" ? "bubble.left.and.bubble.right" : (tab == "Models" ? "square.grid.2x2" : "wand.and.stars"))
+                        Image(systemName: tab == "Home" ? "bubble.left.and.bubble.right" : (tab == "Models" ? "square.grid.2x2" : (tab == "Agents" ? "person.2" : "wand.and.stars")))
                         Text(tab)
                     }.font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(selectedTab == tab ? .black : muted)
@@ -150,11 +166,11 @@ struct ContentView: View {
                 metric("CONTEXT", value: contextLabel)
                 metric("GPU LAYERS", value: gpuLayers == 0 ? "Auto · 8" : String(gpuLayers))
                 metric("MODE", value: "Local")
+                metric("SPEED", value: store.lastTokensPerSecond.map { String(format: "%.1f tok/s", $0) } ?? "Not measured")
             }
             Text("llama.cpp is integrated. Download or import a GGUF model, then load it to begin local inference.")
                 .font(.system(size: 10)).foregroundStyle(muted)
-        }.padding(16).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 19))
-            .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.055), lineWidth: 1))
+        }.padding(16).smolPanel(liquidGlassEnabled, cornerRadius: 19)
     }
 
     private var contextLabel: String { contextTokens >= 1024 ? "\(contextTokens / 1024)K" : String(contextTokens) }
@@ -189,7 +205,7 @@ struct ContentView: View {
             HStack {
                 Label("BEST STARTING BALANCE", systemImage: "star.fill").font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(accent)
                 Spacer()
-                Text(model.size).font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
+                Text(model.size + " · " + model.estimatedSpeed).font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
             }
             Text(model.name).font(.system(size: 16, weight: .bold)).foregroundStyle(ink)
             Text(model.description).font(.system(size: 11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
@@ -198,15 +214,14 @@ struct ContentView: View {
                 Spacer()
                 downloadButton(model)
             }
-        }.padding(15).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 17))
-            .overlay(RoundedRectangle(cornerRadius: 17).stroke(accent.opacity(0.3), lineWidth: 1))
+        }.padding(15).smolPanel(liquidGlassEnabled, cornerRadius: 17)
     }
 
     private func compactModelCard(_ model: ModelListing) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(model.parameters).font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
             Text(model.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(ink).lineLimit(2)
-            Text(model.size).font(.system(size: 10)).foregroundStyle(muted)
+            Text(model.size + " · est. " + model.estimatedSpeed).font(.system(size: 10)).foregroundStyle(muted)
             downloadButton(model)
         }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
     }
@@ -214,8 +229,9 @@ struct ContentView: View {
     private var modelStorePanel: some View {
         VStack(alignment: .leading, spacing: 15) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Model Store").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(ink)
-                Text("Discover, download and manage local AI models.").font(.system(size: 12)).foregroundStyle(muted)
+                Text("Models").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text("Discover local models for your iPad.").font(.system(size: 15)).foregroundStyle(muted)
+                Text("Five curated GGUF models · estimates are unverified until benchmarked on your device.").font(.system(size: 11)).foregroundStyle(muted)
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(muted)
@@ -226,11 +242,11 @@ struct ContentView: View {
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("RECOMMENDED FOR 8 GB IPADS").font(.system(size: 9, weight: .bold)).tracking(1.1).foregroundStyle(muted)
+                Text("MODEL CATALOGUE · \(filteredModels.count)").font(.system(size: 10, weight: .bold)).tracking(1.1).foregroundStyle(muted)
                 ForEach(filteredModels) { model in modelStoreCard(model) }
             }
             installedModelsPanel
-            Text("Compatibility depends on architecture, quantization, context length and memory pressure. A completed download does not guarantee a successful model load.")
+            Text("Speed figures are rough planning estimates for an M2-class iPad, not measured results or guarantees. Actual speed changes with context length, GPU layers, thermal state and memory pressure. A download does not guarantee a successful model load.")
                 .font(.system(size: 10)).foregroundStyle(muted).lineSpacing(3)
         }
     }
@@ -254,10 +270,11 @@ struct ContentView: View {
             HStack {
                 Label(model.size, systemImage: "externaldrive").font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
                 Text(model.quantization).font(.system(size: 9, weight: .medium)).foregroundStyle(muted)
+                Text("Est. " + model.estimatedSpeed).font(.system(size: 9, weight: .semibold)).foregroundStyle(accent)
                 Spacer()
                 downloadButton(model)
             }
-        }.padding(13).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 15))
+        }.padding(13).smolPanel(liquidGlassEnabled, cornerRadius: 15)
     }
 
     private func downloadButton(_ model: ModelListing) -> some View {
@@ -273,6 +290,62 @@ struct ContentView: View {
             }.font(.system(size: 10, weight: .semibold)).foregroundStyle(.black)
                 .padding(.horizontal, 12).padding(.vertical, 8).background(accent, in: Capsule())
         }.disabled(store.downloadingModelID != nil)
+    }
+
+    private var activeAgentPanel: some View {
+        HStack(spacing: 12) {
+            Image(systemName: selectedAgent.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(accent)
+                .frame(width: 42, height: 42).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("ACTIVE AGENT").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(muted)
+                Text(selectedAgent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                Text(selectedAgent.category).font(.system(size: 10)).foregroundStyle(muted)
+            }
+            Spacer()
+            Button("Change") { selectedTab = "Agents" }.font(.system(size: 12, weight: .semibold))
+        }.padding(13).smolPanel(liquidGlassEnabled, cornerRadius: 17)
+    }
+
+    private var agentsPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Agent Store").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(ink)
+            Text("\(AgentCatalog.all.count) specialist presets for tutoring, coding, writing, research, maths, science and more. Agents use your selected local model; they are not separate model downloads.")
+                .font(.system(size: 13)).foregroundStyle(muted)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(muted)
+                TextField("Search agents", text: $agentSearch).font(.system(size: 14))
+            }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            HStack {
+                Text("SPECIALISTS").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(muted)
+                Spacer()
+                Text("\(filteredAgents.count) shown").font(.system(size: 11)).foregroundStyle(muted)
+            }
+            ForEach(filteredAgents) { agent in
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 10) {
+                        Image(systemName: agent.icon).font(.system(size: 17)).foregroundStyle(accent)
+                            .frame(width: 38, height: 38).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                            Text(agent.category).font(.system(size: 10)).foregroundStyle(muted)
+                        }
+                        Spacer()
+                        if selectedAgentID == agent.id {
+                            Label("Active", systemImage: "checkmark.circle.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
+                        }
+                    }
+                    Text(agent.description).font(.system(size: 11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+                    Button(selectedAgentID == agent.id ? "Selected" : "Use this agent") {
+                        selectedAgentID = agent.id
+                        UserDefaults.standard.set(agent.systemPrompt, forKey: "smolmax.agent.prompt")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+                    .disabled(selectedAgentID == agent.id)
+                }.padding(14).smolPanel(liquidGlassEnabled, cornerRadius: 17)
+            }
+        }
     }
 
     private var installedModelsPanel: some View {
@@ -331,7 +404,7 @@ struct ContentView: View {
                 }
             }
             if let status = store.status { Text(status).font(.system(size: 10)).foregroundStyle(.orange) }
-        }.padding(16).background(Color(red: 0.065, green: 0.078, blue: 0.115), in: RoundedRectangle(cornerRadius: 19))
+        }.padding(16).smolPanel(liquidGlassEnabled, cornerRadius: 19)
     }
 
     private func suggestion(_ title: String, icon: String) -> some View {
@@ -382,8 +455,8 @@ struct ContentView: View {
             }.disabled(!store.isGenerating && prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
-        .background(Color(red: 0.10, green: 0.12, blue: 0.17), in: RoundedRectangle(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).stroke(Color.white.opacity(0.07), lineWidth: 1))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
+        .smolGlass(liquidGlassEnabled)
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
     }
 
@@ -472,6 +545,18 @@ struct ContentView: View {
 
 private extension View {
     @ViewBuilder
+    func smolPanel(_ enabled: Bool, cornerRadius: CGFloat) -> some View {
+        if enabled {
+            if #available(iOS 26.0, *) {
+                self.background(.clear).glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
+            } else {
+                self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+            }
+        } else {
+            self.background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: cornerRadius))
+        }
+    }
+
     func smolGlass(_ enabled: Bool) -> some View {
         if enabled {
             if #available(iOS 26.0, *) {

@@ -19,6 +19,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var isLoadingModel = false
     @Published var downloadingModelID: String?
     @Published var downloadStatus: String?
+    @Published var lastTokensPerSecond: Double?
     private let engine = LlamaEngine()
     private let messagesKey = "smolmax.chat.messages.v1"
     private let modelKey = "smolmax.model.filename.v1"
@@ -31,6 +32,7 @@ final class WorkspaceStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: messagesKey),
            let saved = try? JSONDecoder().decode([WorkspaceMessage].self, from: data) { messages = saved }
         refreshInstalledModel()
+        lastTokensPerSecond = UserDefaults.standard.object(forKey: "smolmax.last.tps") as? Double
     }
 
     func refreshInstalledModel() {
@@ -196,8 +198,11 @@ final class WorkspaceStore: ObservableObject {
         }
         let input = systemPrompt + selectedTurns.reversed().joined(separator: "\n") + "\nAssistant:"
         let runtime = engine
+        let generationStarted = Date()
+        var emittedPieces = 0
         DispatchQueue.global(qos: .userInitiated).async {
             let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature), onToken: { snapshot in
+                emittedPieces += 1
                 DispatchQueue.main.async {
                     guard let index = self.messages.firstIndex(where: { $0.id == assistantID }) else { return }
                     self.messages[index].text = snapshot
@@ -210,6 +215,11 @@ final class WorkspaceStore: ObservableObject {
                     else { self.messages[index].text = answer }
                 }
                 self.persist()
+                let elapsed = max(Date().timeIntervalSince(generationStarted), 0.001)
+                if emittedPieces > 0 {
+                    self.lastTokensPerSecond = Double(emittedPieces) / elapsed
+                    UserDefaults.standard.set(self.lastTokensPerSecond, forKey: "smolmax.last.tps")
+                }
                 self.status = nil
             }
         }
