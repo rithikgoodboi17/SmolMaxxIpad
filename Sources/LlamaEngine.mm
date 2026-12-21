@@ -54,7 +54,8 @@
     const llama_vocab *vocab = llama_model_get_vocab(_model);
     std::string input(prompt.UTF8String ?: "");
     int32_t needed = llama_tokenize(vocab, input.c_str(), (int32_t)input.size(), nullptr, 0, true, true);
-    if (needed <= 0) return @"Could not tokenize the prompt.";
+    if (needed == INT32_MIN || needed == 0) return @"Could not tokenize the prompt.";
+    if (needed < 0) needed = -needed;
     std::vector<llama_token> tokens((size_t)needed);
     int32_t count = llama_tokenize(vocab, input.c_str(), (int32_t)input.size(), tokens.data(), needed, true, true);
     if (count <= 0) return @"Prompt tokenization failed.";
