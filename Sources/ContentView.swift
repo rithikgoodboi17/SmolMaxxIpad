@@ -96,7 +96,7 @@ struct ContentView: View {
                             .background(accent.opacity(0.12), in: Capsule())
                     }
                     if store.modelName != nil {
-                        Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? -1 : gpuLayers) } label: {
+                        Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers) } label: {
                             Text(store.isModelLoaded ? "Loaded" : "Load model")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(store.isModelLoaded ? .green : ink)
@@ -106,10 +106,10 @@ struct ContentView: View {
             }
             HStack(spacing: 8) {
                 metric("CONTEXT", value: contextLabel)
-                metric("GPU LAYERS", value: gpuLayers == 0 ? "Auto" : String(gpuLayers))
+                metric("GPU LAYERS", value: gpuLayers == 0 ? "Auto · 8" : String(gpuLayers))
                 metric("MODE", value: "Local")
             }
-            Text("Inference engine integration is being built; model import is available in this foundation version.")
+            Text("llama.cpp runtime is integrated. Import a compatible GGUF model, then load it to begin local inference.")
                 .font(.system(size: 10)).foregroundStyle(muted)
         }
         .padding(16).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 19))
@@ -230,7 +230,7 @@ struct ContentView: View {
                         Text("8K · high memory").tag(8192)
                     }
                     Picker("GPU layers", selection: $gpuLayers) {
-                        Text("Auto").tag(0)
+                        Text("Auto · 8 layers (recommended start)").tag(0)
                         Text("8").tag(8)
                         Text("16").tag(16)
                         Text("24").tag(24)
@@ -255,13 +255,13 @@ struct ContentView: View {
                 }
                 Section("Long conversation memory") {
                     Toggle("Summarize older turns", isOn: $summarizeHistory)
-                    Text("This preference will control rolling-summary memory once local inference is connected. It does not increase the model context window.")
+                    Text("Rolling summaries are not implemented yet. This toggle is saved as a preference only; the active prompt keeps recent turns within an estimated context budget.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Runtime status") {
-                    LabeledContent("Engine", value: "llama.cpp integration pending")
+                    LabeledContent("Engine", value: "llama.cpp · integrated; device test pending")
                     LabeledContent("Model files", value: "Stored on this iPad")
-                    LabeledContent("Metal", value: "Not active yet")
+                    LabeledContent("Metal", value: "Compiled; offload uses selected GPU layers")
                 }
                 Section("Privacy") {
                     LabeledContent("Chat storage", value: "On this iPad")
