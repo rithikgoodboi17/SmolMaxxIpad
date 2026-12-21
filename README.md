@@ -1,39 +1,43 @@
 # SmolMaxx iPad
 
-A native iPad-first local AI workspace, designed for standard iPadOS sandboxing and LiveContainer-compatible unsigned IPA distribution.
+A native iPad-first local AI workspace for standard iPadOS sandboxing and unsigned IPA distribution.
 
-## Current foundation build
+## Current implementation status
 
-- SwiftUI iPad interface shell
-- Local GGUF file import into app-owned storage
-- Local chat history persistence
-- Model configuration UI scaffolding
-- GitHub Actions unsigned IPA packaging
+- SwiftUI iPad interface and local chat-history persistence
+- GGUF import into app-owned Documents/Models storage
+- Native Objective-C++ llama.cpp integration pinned to v1.2.0
+- GGUF model loading with mmap enabled
+- iOS ARM64 llama.cpp build configured with Metal support
+- Runtime controls for context size, GPU layers, temperature and output length
+- Recent-turn prompt budgeting to reduce context overflow
+- GitHub Actions build and unsigned IPA packaging
 
-**Important:** this foundation build does not yet contain a working llama.cpp inference engine. The legacy Objective-C++ wrapper used obsolete llama.cpp APIs and is intentionally excluded from this first clean Xcode build. Do not treat model import or the chat screen as proof that inference is working.
+**Not yet verified:** A successful CI build does not prove that a GGUF model loads or generates correctly on an iPad. The engine still needs an actual-device test with representative models. Token streaming, exact tokenizer-aware prompt budgeting, rolling summaries, and model-specific chat templates are not implemented yet. The thinking-mode setting is a UI preference and does not currently change model reasoning.
 
 ## Build
 
-GitHub Actions uses a macOS runner, XcodeGen and xcodebuild. Run **Build unsigned iPad IPA** from Actions or push to a supported branch. Download the `SmolMaxxIpad-unsigned-ipa` artifact.
+GitHub Actions builds on a macOS runner using XcodeGen and xcodebuild. Run **Build unsigned iPad IPA** from Actions or push to a supported branch. After a successful run, download the `SmolMaxxIpad-unsigned-ipa` artifact from that run.
 
-## Memory-mapping reality
+## Memory guidance for an 8 GB iPad
 
-The planned inference backend will use llama.cpp GGUF loading with mmap enabled. mmap lets the OS page model weights from the app's file storage on demand; it does not make the model's working set, KV cache, temporary buffers or Metal allocations free. iPadOS may still terminate an app under memory pressure. No private API or increased-memory entitlement is required by this project.
+Start with a small quantized model (roughly 1.5B–3B parameters), a 2K context, and the Auto GPU setting (currently mapped to 8 GPU layers). If the app is terminated, model loading fails, or generation becomes unstable, try fewer GPU layers, a smaller model, or a shorter context. Larger models and larger contexts can exceed practical memory even when mmap is enabled.
+
+mmap allows the operating system to page model weights from storage; it does not make the model working set, KV cache, temporary buffers, or Metal allocations free. iPadOS can terminate the app under memory pressure. This project does not request private APIs or an increased-memory entitlement.
 
 ## Planned modules
 
-1. llama.cpp iOS ARM64 + Metal backend, version-pinned and tested
-2. Context/GPU-layer controls and memory diagnostics
-3. LAN browser server with explicit opt-in, authentication and local-network permission
-4. Dictation, speech playback and camera-assisted vision
-5. Web research through a configurable search provider
-6. Image generation through a configured local or remote provider
-7. File export (PDF, Markdown, DOCX and PPTX)
-8. Optional account sync, with local-only mode remaining available
-9. AltSource JSON feed and signed/unsigned distribution notes
+1. Token streaming, exact tokenizer-aware context budgeting, and rolling conversation summaries
+2. Secure opt-in LAN browser server with authentication
+3. Dictation, speech playback, and camera-assisted vision
+4. Web research through a configurable search provider
+5. Image generation through a configured local or remote provider
+6. File export (PDF, Markdown, DOCX and PPTX)
+7. Optional account sync, with local-only mode remaining available
+8. AltSource JSON feed after a tested release
 
-Features that require remote services (web search, cloud image generation, cross-device account sync) will be opt-in and will not be represented as local inference.
+Remote services such as web search, cloud image generation, and cross-device account sync will be opt-in and will not be represented as local inference.
 
 ## Security
 
-A LAN server must be opt-in, display its reachable address, require an access token, and support stopping the listener. Never expose a no-auth model endpoint to the local network. Account sync will require a backend and should not store credentials in the app bundle.
+A LAN server must be opt-in, show its reachable address, require an access token, and support stopping the listener. Never expose an unauthenticated model endpoint to the local network. Account sync requires a real backend; credentials must not be embedded in the app bundle.
