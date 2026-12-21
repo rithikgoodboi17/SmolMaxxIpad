@@ -97,10 +97,14 @@ struct ContentView: View {
                     }
                     if store.modelName != nil {
                         Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers) } label: {
-                            Text(store.isModelLoaded ? "Loaded" : "Load model")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(store.isModelLoaded ? .green : ink)
+                            HStack(spacing: 5) {
+                                if store.isLoadingModel { ProgressView().controlSize(.mini) }
+                                Text(store.isLoadingModel ? "Loading…" : (store.isModelLoaded ? "Loaded" : "Load model"))
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(store.isModelLoaded ? .green : ink)
                         }
+                        .disabled(store.isLoadingModel || store.isModelLoaded)
                     }
                 }
             }
