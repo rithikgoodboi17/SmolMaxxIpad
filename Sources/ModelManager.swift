@@ -16,6 +16,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var status: String?
     @Published var isModelLoaded = false
     @Published var isGenerating = false
+    @Published var isLoadingModel = false
     private let engine = LlamaEngine()
 
     private let messagesKey = "smolmax.chat.messages.v1"
@@ -80,19 +81,26 @@ final class WorkspaceStore: ObservableObject {
             status = "Import a GGUF model first."
             return
         }
+        guard !isLoadingModel, !isGenerating else {
+            status = "Wait for the current model operation to finish."
+            return
+        }
         let url = modelFolder.appendingPathComponent(filename)
         status = "Loading model with mmap…"
+        isLoadingModel = true
         isModelLoaded = false
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4)
                 DispatchQueue.main.async {
+                    self.isLoadingModel = false
                     self.isModelLoaded = true
                     self.status = runtime.modelDescription
                 }
             } catch {
                 DispatchQueue.main.async {
+                    self.isLoadingModel = false
                     self.isModelLoaded = false
                     self.status = "Model load failed: \(error.localizedDescription)"
                 }
@@ -101,6 +109,10 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func generate(_ prompt: String, contextSize: Int, maxTokens: Int, temperature: Double) {
+        guard !isLoadingModel else {
+            status = "Wait for the model to finish loading."
+            return
+        }
         guard isModelLoaded else {
             status = "Load your GGUF model before starting a conversation."
             return
@@ -110,8 +122,30 @@ final class WorkspaceStore: ObservableObject {
         addMessage(clean, isUser: true)
         isGenerating = true
         status = "Generating locally…"
-        let prior = messages.suffix(12).map { ($0.isUser ? "User: " : "Assistant: ") + $0.text }.joined(separator: "\n")
-        let input = "You are smolmax, a helpful assistant.\n\n" + prior + "\nAssistant:"
+        // Reserve room for the requested completion and prompt framing.
+        // This is a conservative character estimate, not exact token accounting.
+        let promptTokenBudget = max(128, contextSize - maxTokens - 64)
+        let characterBudget = promptTokenBudget * 3
+        let systemPrompt = "You are smolmax, a helpful assistant. Answer clearly and accurately.\n\n"
+        var selectedTurns: [String] = []
+        var remaining = max(256, characterBudget - systemPrompt.utf8.count - 32)
+        for message in messages.suffix(24).reversed() {
+            let role = message.isUser ? "User: " : "Assistant: "
+            let line = role + message.text
+            let cost = line.utf8.count + 1
+            if cost <= remaining {
+                selectedTurns.append(line)
+                remaining -= cost
+            } else if selectedTurns.isEmpty {
+                let allowance = max(1, remaining - role.utf8.count)
+                selectedTurns.append(role + String(message.text.suffix(allowance)))
+                break
+            } else {
+                break
+            }
+        }
+        let transcript = selectedTurns.reversed().joined(separator: "\n")
+        let input = systemPrompt + transcript + "\nAssistant:"
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
             let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature))
