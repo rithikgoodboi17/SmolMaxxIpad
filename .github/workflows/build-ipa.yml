@@ -33,12 +33,13 @@ jobs:
       - name: Build llama.cpp for iOS ARM64 with Metal
         run: |
           set -euo pipefail
+          mkdir -p build
           git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git build/llama.cpp
           cmake -S build/llama.cpp -B build/llama-build -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=16.4 \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=OFF \
             -DGGML_METAL=ON \
@@ -49,8 +50,9 @@ jobs:
             -DLLAMA_BUILD_EXAMPLES=OFF \
             -DLLAMA_BUILD_SERVER=OFF \
             -DLLAMA_BUILD_TOOLS=OFF \
-            -DLLAMA_BUILD_COMMON=OFF
-          cmake --build build/llama-build --config Release --parallel 3
+            -DLLAMA_BUILD_COMMON=OFF \
+            -DLLAMA_BUILD_APP=OFF
+          cmake --build build/llama-build --target llama --config Release --parallel 3
 
       - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
