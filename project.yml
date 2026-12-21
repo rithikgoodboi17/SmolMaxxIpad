@@ -37,7 +37,7 @@ targets:
           - "$(SRCROOT)/build/llama-build/ggml/src/ggml-metal"
           - "$(SRCROOT)/build/llama-build/ggml/src/ggml-cpu"
         OTHER_LDFLAGS:
-          - "-lllama"
+          - "-llama"
           - "-lggml"
           - "-lggml-base"
           - "-lggml-cpu"
