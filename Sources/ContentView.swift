@@ -7,6 +7,12 @@ struct ContentView: View {
     @State private var showImporter = false
     @State private var showSettings = false
     @State private var selectedTab = "Chat"
+    @AppStorage("smolmax.context.tokens") private var contextTokens = 2048
+    @AppStorage("smolmax.gpu.layers") private var gpuLayers = 0
+    @AppStorage("smolmax.thinking.mode") private var thinkingMode = "Balanced"
+    @AppStorage("smolmax.temperature") private var temperature = 0.7
+    @AppStorage("smolmax.max.output") private var maxOutput = 512
+    @AppStorage("smolmax.memory.summary") private var summarizeHistory = true
 
     private let ink = Color(red: 0.88, green: 0.91, blue: 0.98)
     private let muted = Color(red: 0.48, green: 0.54, blue: 0.65)
@@ -90,8 +96,8 @@ struct ContentView: View {
                 }
             }
             HStack(spacing: 8) {
-                metric("CONTEXT", value: "4K")
-                metric("GPU LAYERS", value: "Auto")
+                metric("CONTEXT", value: contextLabel)
+                metric("GPU LAYERS", value: gpuLayers == 0 ? "Auto" : String(gpuLayers))
                 metric("MODE", value: "Local")
             }
             Text("Inference engine integration is being built; model import is available in this foundation version.")
@@ -100,6 +106,8 @@ struct ContentView: View {
         .padding(16).background(Color(red: 0.085, green: 0.10, blue: 0.145), in: RoundedRectangle(cornerRadius: 19))
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.055), lineWidth: 1))
     }
+
+    private var contextLabel: String { contextTokens >= 1024 ? "\(contextTokens / 1024)K" : String(contextTokens) }
 
     private func metric(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
