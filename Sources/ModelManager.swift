@@ -68,29 +68,43 @@ final class WorkspaceStore: ObservableObject {
             let values = try destination.resourceValues(forKeys: [.fileSizeKey])
             modelDetail = ByteCountFormatter.string(fromByteCount: Int64(values.fileSize ?? 0), countStyle: .file)
             UserDefaults.standard.set(destination.lastPathComponent, forKey: modelKey)
-            status = "Model imported. Inference support is being integrated."
+            isModelLoaded = false
+            status = "Model imported. Load it to start local inference."
         } catch {
             status = "Import failed: \(error.localizedDescription)"
         }
     }
 
     func loadModel(contextSize: Int, gpuLayers: Int) {
-        guard let filename = UserDefaults.standard.string(forKey: modelKey) else { status = "Import a GGUF model first."; return }
+        guard let filename = UserDefaults.standard.string(forKey: modelKey) else {
+            status = "Import a GGUF model first."
+            return
+        }
         let url = modelFolder.appendingPathComponent(filename)
         status = "Loading model with mmap…"
+        isModelLoaded = false
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
-            var error: NSError?
-            let ok = runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4, error: &error)
-            DispatchQueue.main.async {
-                self.isModelLoaded = ok
-                self.status = ok ? runtime.modelDescription : (error?.localizedDescription ?? "Model load failed.")
+            do {
+                let ok = try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4)
+                DispatchQueue.main.async {
+                    self.isModelLoaded = ok
+                    self.status = ok ? runtime.modelDescription : "Model load failed."
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isModelLoaded = false
+                    self.status = "Model load failed: \(error.localizedDescription)"
+                }
             }
         }
     }
 
     func generate(_ prompt: String, contextSize: Int, maxTokens: Int, temperature: Double) {
-        guard isModelLoaded else { status = "Load your GGUF model before starting a conversation."; return }
+        guard isModelLoaded else {
+            status = "Load your GGUF model before starting a conversation."
+            return
+        }
         let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !isGenerating else { return }
         addMessage(clean, isUser: true)
@@ -103,13 +117,19 @@ final class WorkspaceStore: ObservableObject {
             let answer = runtime.generate(input, maxTokens: Int32(maxTokens), temperature: Float(temperature))
             DispatchQueue.main.async {
                 self.isGenerating = false
-                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { self.addMessage(answer, isUser: false) }
+                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.addMessage(answer, isUser: false)
+                }
                 self.status = nil
             }
         }
     }
 
-    func stopGeneration() { engine.stop(); status = "Stopping generation…" }
+    func stopGeneration() {
+        engine.stop()
+        status = "Stopping generation…"
+    }
+
     private func persist() {
         guard let data = try? JSONEncoder().encode(messages) else { return }
         UserDefaults.standard.set(data, forKey: messagesKey)
