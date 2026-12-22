@@ -307,7 +307,7 @@ struct ContentView: View {
                 Text(downloading ? "Downloading" : (installed ? "Select" : "Get"))
             }.font(.system(size: 10, weight: .semibold)).foregroundStyle(.black)
                 .padding(.horizontal, 12).padding(.vertical, 8).background(accent, in: Capsule())
-        }.disabled(store.downloadingModelID != nil || model.id == "qwen14" || model.id == "qwen32")
+        }.disabled(store.downloadingModelID != nil)
     }
 
     private var installedModelsPanel: some View {
