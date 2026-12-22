@@ -1,71 +1,55 @@
 # SmolMaxx iPad
 
-A native iPad-first local AI workspace for standard iPadOS sandboxing and unsigned IPA distribution.
+A native SwiftUI local-AI workspace for iPadOS. The development branch is experimental; CI builds an unsigned IPA, but real inference and streaming performance must be verified on an iPad.
 
-## Current implementation status
+## Implemented
 
-- SwiftUI iPad interface with adaptive system text colours, native-material surfaces and an optional Liquid Glass treatment on supported iPadOS versions
-- Liquid Glass preference toggle with material fallback for older supported iPads
-- Local chat-history persistence and incremental response streaming
-- GGUF import into app-owned Documents/Models storage
-- Native Objective-C++ llama.cpp integration pinned to v1.2.0
-- Model-native chat formatting through each GGUF tokenizer.chat_template; unsupported/missing templates now produce a clear error instead of sending malformed User/Assistant text
-- GGUF model loading with mmap enabled and iOS ARM64 Metal build
-- Runtime controls for context size, GPU layers, temperature and output length
-- In-app model catalogue with five curated GGUF downloads, descriptions, search and installed-model management
-- Per-model estimated tokens/second shown before download; estimates are not device measurements
-- On-device speed test for a loaded model, with measured tokens/second saved per model
-- 120 searchable specialist agent presets across 12 categories; presets use the selected local model and do not download separate AI models
-- Agent instructions are included in the local assistant system prompt
-- Customizable theme, accent colour, chat density and text size
-- Auto-load preference wired to the last selected model
-- Extended-memory diagnostic accurately reports that this build does not request Apple's increased-memory entitlement
-- GitHub Actions builds unsigned IPAs, validates executable metadata, publishes releases and updates the AltStore source feed
+- SwiftUI iPad interface with native system typography, light/dark/system appearance, native materials, and Liquid Glass effects on supported iPadOS versions.
+- Local chat history and incremental response display.
+- GGUF import/download, model selection, and llama.cpp inference with the model's embedded chat template.
+- llama.cpp v1.2.0 built for iOS ARM64 with Metal; model loading currently uses llama.cpp's mmap mode.
+- Context, GPU-layer, temperature, and output-token controls.
+- On-device token-speed measurement for a loaded model.
+- Experimental Storage-backed Engine Lab under **Models**:
+  - Header-only SafeTensors index support, including sharded checkpoints.
+  - Header-only GGUF v2/v3 tensor descriptor index, including split GGUF files.
+  - Bounded file reads in chunks (default 4 MiB).
+  - A bounded LRU cache for separately named expert tensor groups.
+  - Basic storage throughput and cache inspection.
+- GitHub Actions build, IPA validation, release publication, and AltStore feed update on the development branch.
 
-**Device validation still required:** CI compilation does not prove real model inference. Download a GGUF model on the iPad, load it, send a prompt, and run the speed test. The speed estimate is a rough M2-class planning range, not a guaranteed performance figure. Tokenizer-aware context budgeting is still planned. Model-native chat templates are applied where llama.cpp supports the template embedded in the GGUF. Rolling summaries and functional thinking modes are not implemented.
+## Important: what large-model streaming does and does not do yet
+
+The Storage-backed Engine Lab is a file-format and I/O prototype. It can index tensor metadata and read tensor byte ranges without reading the entire weight file into a single Data object. It does **not** execute transformer layers, convert streamed quantized tensors into llama.cpp graph inputs, or feed those tensors into token generation.
+
+Chat still uses the regular llama.cpp model loader with mmap. Memory mapping is not the same as a deterministic AirLLM-style layer working set or Colibrì-style MoE expert pager. The expert cache only recognises individually named expert groups; common GGUF MoE layouts pack experts into larger tensors, and per-expert slicing/routing is not implemented.
+
+Therefore, this version must not be described as capable of generating with 14B/32B models merely because it can inspect their GGUF headers or read parts of their files. No large-model end-to-end streaming inference is implemented or device-validated yet.
+
+## Model catalogue
+
+The built-in catalogue currently contains a small set of direct GGUF downloads, not 100+ entries and not a dynamic Hugging Face browser. The current chat engine's ability to load a model depends on its architecture support, quantization support, context/KV cache, Metal allocations, and available memory. A model's file size alone does not determine its runtime memory.
+
+Large entries may be downloaded for experimentation, but downloading does not imply the current chat engine can load or generate with them. Begin with a small instruct model and a short context window while validating the device build.
+
+## Server and multi-device status
+
+The Server screen is informational only. An authenticated LAN inference endpoint, browser UI, multi-device layer/expert sharding, and reliable background hosting are not implemented. iPadOS can suspend apps, so an unrestricted always-on server cannot be promised. Multi-device inference would require an explicit distributed execution protocol; devices do not automatically pool their RAM.
 
 ## Install and update
 
 Add this source to AltStore Classic:
+
 `https://raw.githubusercontent.com/rithikgoodboi17/SmolMaxxIpad/foundation/ios-app-refresh/altstore-source.json`
 
-Install SmolMaxxIpad from the source, then refresh the source to check for newer GitHub releases. The IPA is unsigned and AltStore must sign it. The source is hosted on the development branch pending approval to merge to main.
+Refresh the source to check for releases. The IPA is unsigned and must be signed by AltStore. This source follows the development branch; `main` remains separate pending explicit approval.
 
-## Model catalogue
+## Validation
 
-The catalogue currently offers Qwen 2.5 0.5B, Llama 3.2 1B, Qwen 2.5 1.5B, SmolLM2 1.7B and Qwen 2.5 3B in Q4_K_M GGUF variants. Downloads are fetched directly from their Hugging Face repositories.
+CI success verifies that the project compiles and the IPA packages. It does not validate:
+- Installation or launch on the user's iPad.
+- Model downloads, model loading, or actual token generation on-device.
+- Streaming layer execution, MoE expert paging, or multi-device inference.
+- Sustained thermal performance or background server behavior.
 
-For an 8 GB iPad, begin with Qwen 2.5 1.5B Q4_K_M or Llama 3.2 1B Q4_K_M at 2K context. The 3B option is more demanding and may require reducing context/GPU layers. Leave extra free storage beyond the model file size.
-
-## Agent catalogue
-
-The 120 agent presets are organized into learning, coding, writing, research, mathematics, science, languages, productivity, creative work, business, data and maker/technology projects. An agent is a saved instruction profile for the currently selected local model, not an independent model or an autonomous external service.
-
-## Memory entitlement
-
-This app does not request Apple's increased-memory entitlement. iPadOS does not expose a supported public runtime API for an app to query that entitlement from inside itself. The settings diagnostic reports the app's known build configuration and physical device memory; it does not mislabel available RAM as entitlement status. AltStore cannot grant Apple's entitlement.
-
-## Still planned
-
-Authenticated LAN inference server, multi-device model sharding, browser workspace, dictation and speech, camera vision, web research with citations, image generation, document export and optional account sync remain planned. These features are not presented as working until implemented and tested. Remote services will be opt-in and will not be described as local inference.
-
-
-## First-use guide (iPad)
-1. Open **Models**.
-2. Choose a small model first (recommended: Qwen 2.5 1.5B Q4_K_M) and tap **Get**. Keep the app open while it downloads.
-3. When the download finishes, return to **Home**.
-4. Tap **Load model** and wait for the status to say **Loaded**.
-5. Enter a message in the composer at the bottom and tap the up-arrow. Generation is local after the model is loaded.
-6. To change models, return to **Models**, tap **Select** beside another downloaded model, then go Home and tap **Load model**.
-
-The catalogue includes larger experimental GGUF entries. Their downloadable file size is not the same as total runtime memory: the model, context/KV cache, Metal allocations and app overhead all need RAM. On an 8 GB iPad Air, 7B and 8B Q4 models are risky, and 14B/32B Q4 models are not expected to fit. A catalogue entry is not a promise of successful loading. Start with 1.5B or 3B, 2K context and Auto GPU layers.
-
-## Catalogue notes
-- Model file sizes and performance ranges are approximate; download hosts can change their files.
-- 10B+ entries are included for discovery and are marked as not expected to run on this 8 GB iPad.
-- Liquid Glass uses native SwiftUI glass effects on supported OS versions and material fallbacks elsewhere.
-
-
-## Large-model inference direction
-
-SmolMaxx is intended to investigate storage-backed, memory-tiered inference rather than simply trying to load arbitrarily large GGUF files into RAM. AirLLM's approach is layer-wise weight streaming and prefetching; Colibrì's approach targets sparse mixture-of-experts models by keeping dense/shared weights resident and paging routed experts from NVMe. Neither desktop implementation can be dropped directly into iPadOS: AirLLM depends on a Python/PyTorch/Transformers stack and GPU assumptions that do not map to iOS, while desktop Colibrì targets a different OS, storage and accelerator environment. The iPad version needs a native Swift/Objective-C++/Metal design with explicit file-backed weight access, bounded page/cache residency, prefetch scheduling, cancellation and memory-pressure handling. iPad unified memory is shared by CPU and GPU, so streaming can reduce the resident weight footprint but cannot remove the memory needed for activations, KV cache, runtime buffers and the app itself. Performance will be bounded by iPad flash I/O and memory bandwidth. Large dense models and very large MoE models must not be advertised as runnable until measured end-to-end on device.
+The next engineering milestone is a real execution backend that consumes streamed tensor pages during transformer inference, followed by numerical correctness tests against a reference implementation and end-to-end iPad benchmarks.

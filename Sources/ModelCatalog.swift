@@ -18,8 +18,8 @@ struct ModelListing: Identifiable {
         switch id {
         case "qwen7": return "CAUTION · 4.7 GB weights; may fail on 8 GB after context/runtime memory."
         case "qwen8": return "HIGH RISK · 5.0 GB weights; not recommended for this iPad."
-        case "qwen14": return "UNLIKELY TO LOAD · 9.0 GB weights exceed 8 GB device memory."
-        case "qwen32": return "NOT LOCALLY COMPATIBLE · 19.8 GB weights exceed device memory."
+        case "qwen14": return "NOT YET SUPPORTED FOR GENERATION · the current chat engine loads full GGUF models; storage streaming is not connected to inference."
+        case "qwen32": return "NOT YET SUPPORTED FOR GENERATION · downloading is possible, but the current chat engine cannot stream its layers from storage."
         default: return nil
         }
     }

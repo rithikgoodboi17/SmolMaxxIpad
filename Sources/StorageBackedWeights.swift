@@ -407,7 +407,7 @@ final class StorageStreamingPanelModel: ObservableObject {
                 DispatchQueue.main.async {
                     self.index = parsed
                     self.store = StorageBackedWeightStore(index: parsed)
-                    self.report = "\(parsed.formatDescription) · \(parsed.tensors.count.formatted()) tensors · \(parsed.layerIndices.count) layers · \(parsed.expertLocations.count) routed experts · \(parsed.shardCount) shard(s) · \(weightSize) weights"
+                    self.report = "\(parsed.formatDescription) · \(parsed.tensors.count.formatted()) tensors · \(parsed.layerIndices.count) layers · \(parsed.expertLocations.count) individually named expert groups · \(parsed.shardCount) shard(s) · \(weightSize) weights"
                     self.isScanning = false
                 }
             } catch {
@@ -450,7 +450,7 @@ final class StorageStreamingPanelModel: ObservableObject {
 
     func prefetchFirstExpert() {
         guard let expert = index?.expertLocations.first, let store else {
-            cacheResult = "No routed experts were identified in the tensor names."
+            cacheResult = "No individually named expert groups were identified. Many GGUF MoE files pack all experts into larger tensors; this prototype does not yet slice those tensors by expert."
             return
         }
         cacheResult = "Paging expert \(expert.expert) from layer \(expert.layer)…"
@@ -486,9 +486,9 @@ struct StorageStreamingPanel: View {
                 Spacer()
                 Text("EXPERIMENTAL").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
             }
-            Text("Layer streaming + expert paging")
+            Text("Storage reader + bounded cache prototype")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
-            Text("Inspect GGUF or SafeTensors checkpoints without loading all their weights. The reader streams indexed tensors in bounded chunks and can warm individually stored MoE experts into a capped cache.")
+            Text("Inspect GGUF or SafeTensors checkpoints without loading all their weights. The reader streams indexed tensors in bounded chunks and can cache individually named expert tensor groups. Packed GGUF MoE expert tensors are not yet split into per-expert slices.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Button {
                 showImporter = true
@@ -504,7 +504,7 @@ struct StorageStreamingPanel: View {
             if let index = model.index {
                 HStack(spacing: 8) {
                     metric("LAYERS", value: String(index.layerIndices.count))
-                    metric("EXPERTS", value: String(index.expertLocations.count))
+                    metric("NAMED GROUPS", value: String(index.expertLocations.count))
                     metric("SHARDS", value: String(index.shardCount))
                 }
                 Button {
@@ -520,14 +520,14 @@ struct StorageStreamingPanel: View {
                 if let probe = model.probeResult {
                     Text(probe).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
-                Button("Page first MoE expert into cache") { model.prefetchFirstExpert() }
+                Button("Cache first individually indexed expert group") { model.prefetchFirstExpert() }
                     .font(.system(size: 11, weight: .semibold))
                     .disabled(index.expertLocations.isEmpty)
                 if let result = model.cacheResult {
                     Text(result).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
             }
-            Text("Important: this is the real storage reader and bounded cache prototype. It is not yet connected to the transformer decoder, so it does not make a model generate tokens by itself.")
+            Text("Important: this is the real storage reader and bounded cache prototype. It is not connected to the transformer decoder. The chat engine still uses llama.cpp mmap; this panel does not yet enable AirLLM-style dense-layer execution or Colibrì-style routed expert execution.")
                 .font(.system(size: 10, weight: .medium)).foregroundStyle(.orange)
         }
         .padding(16)
