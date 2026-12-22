@@ -202,11 +202,13 @@ final class WorkspaceStore: ObservableObject {
             chatMessages.append(["role": message.isUser ? "user" : "assistant", "content": message.text])
         }
         let runtime = engine
-        var formatError: NSError?
-        guard let input = runtime.formatChatMessages(chatMessages, error: &formatError) else {
+        let input: String
+        do {
+            input = try runtime.formatChatMessages(chatMessages)
+        } catch {
             messages.removeAll { $0.id == assistantID }
             isGenerating = false
-            status = formatError?.localizedDescription ?? "Could not format this model's chat template."
+            status = "Chat formatting failed: \(error.localizedDescription)"
             persist()
             return
         }
