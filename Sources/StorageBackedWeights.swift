@@ -21,8 +21,6 @@ protocol StreamingCheckpointIndex {
     var tensors: [String: StreamingTensorRecord] { get }
     var shardCount: Int { get }
     var totalWeightBytes: UInt64 { get }
-    var formatDescription: String { "SafeTensors" }
-
     var layerIndices: [Int] { get }
     var expertLocations: [(layer: Int, expert: Int)] { get }
     var formatDescription: String { get }
@@ -35,6 +33,7 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
     let tensors: [String: StreamingTensorRecord]
     let shardCount: Int
     let totalWeightBytes: UInt64
+    var formatDescription: String { "SafeTensors" }
 
     var layerIndices: [Int] {
         Array(Set(tensors.values.compactMap(\.layerIndex))).sorted()
