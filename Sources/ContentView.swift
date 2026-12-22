@@ -226,7 +226,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Models").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(ink)
                 Text("Discover local models for your iPad.").font(.system(size: 15)).foregroundStyle(muted)
-                Text("\(ModelCatalog.all.count) GGUF choices · device-fit warnings are shown on larger models.").font(.system(size: 11)).foregroundStyle(muted)
+                Text("\(ModelCatalog.all.count) curated picks plus live Hugging Face discovery · check device-fit warnings before downloading.").font(.system(size: 11)).foregroundStyle(muted)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Label("How to get started", systemImage: "hand.tap").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
