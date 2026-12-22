@@ -48,6 +48,23 @@
     _description = [NSString stringWithFormat:@"Loaded · %llu parameters · mmap", (unsigned long long)llama_model_n_params(_model)];
     return YES;
 }
+- (NSString *)formatChatMessages:(NSArray<NSDictionary<NSString *,NSString *> *> *)messages error:(NSError **)error {
+    if (![self isLoaded]) { if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Chat" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Load a model before formatting chat."}]; return nil; }
+    const char *template = llama_model_chat_template(_model, nullptr);
+    if (!template || !template[0]) { if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Chat" code:2 userInfo:@{NSLocalizedDescriptionKey:@"This GGUF has no tokenizer.chat_template. Choose an Instruct/Chat model."}]; return nil; }
+    std::vector<llama_chat_message> chat; chat.reserve(messages.count);
+    for (NSDictionary<NSString *,NSString *> *item in messages) {
+        NSString *role = item[@"role"] ?: @"user"; NSString *content = item[@"content"] ?: @"";
+        if (content.length) chat.push_back({ role.UTF8String, content.UTF8String });
+    }
+    int32_t required = llama_chat_apply_template(template, chat.data(), chat.size(), true, nullptr, 0);
+    if (required <= 0) { if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Chat" code:3 userInfo:@{NSLocalizedDescriptionKey:@"llama.cpp cannot apply this model's chat template."}]; return nil; }
+    std::vector<char> buffer((size_t)required + 1, 0);
+    int32_t written = llama_chat_apply_template(template, chat.data(), chat.size(), true, buffer.data(), (int32_t)buffer.size());
+    if (written < 0 || written > required) { if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Chat" code:4 userInfo:@{NSLocalizedDescriptionKey:@"Chat template formatting failed."}]; return nil; }
+    return [NSString stringWithUTF8String:buffer.data()];
+}
+
 - (NSString *)generate:(NSString *)prompt maxTokens:(int32_t)maxTokens temperature:(float)temperature onToken:(void (^)(NSString *))onToken {
     if (![self isLoaded]) return @"No model loaded. Import and load a GGUF model first.";
     _cancelled.store(false);

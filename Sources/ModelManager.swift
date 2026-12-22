@@ -184,22 +184,32 @@ final class WorkspaceStore: ObservableObject {
         status = "Generating locally…"
         let promptTokenBudget = max(128, contextSize - maxTokens - 64)
         let characterBudget = promptTokenBudget * 3
-        let systemPrompt = (UserDefaults.standard.string(forKey: "smolmax.agent.prompt") ?? "You are smolmax, a helpful assistant. Answer clearly and accurately.") + "\n\n"
-        var selectedTurns: [String] = []
-        var remaining = max(256, characterBudget - systemPrompt.utf8.count - 32)
-        for message in messages.suffix(24).reversed() {
-            let role = message.isUser ? "User: " : "Assistant: "
-            let line = role + message.text
-            let cost = line.utf8.count + 1
-            if cost <= remaining { selectedTurns.append(line); remaining -= cost }
+        let systemPrompt = UserDefaults.standard.string(forKey: "smolmax.agent.prompt") ?? "You are SmolMax, a helpful assistant. Answer clearly and accurately."
+        let conversation = messages.dropLast().filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var selectedTurns: [WorkspaceMessage] = []
+        var remaining = max(256, characterBudget - systemPrompt.utf8.count - 128)
+        for message in conversation.suffix(24).reversed() {
+            let cost = message.text.utf8.count + 48
+            if cost <= remaining { selectedTurns.append(message); remaining -= cost }
             else if selectedTurns.isEmpty {
-                let allowance = max(1, remaining - role.utf8.count)
-                selectedTurns.append(role + String(message.text.suffix(allowance)))
+                let allowance = max(1, remaining - 48)
+                selectedTurns.append(WorkspaceMessage(text: String(message.text.suffix(allowance)), isUser: message.isUser))
                 break
             } else { break }
         }
-        let input = systemPrompt + selectedTurns.reversed().joined(separator: "\n") + "\nAssistant:"
+        var chatMessages: [[String: String]] = [["role": "system", "content": systemPrompt]]
+        for message in selectedTurns.reversed() {
+            chatMessages.append(["role": message.isUser ? "user" : "assistant", "content": message.text])
+        }
         let runtime = engine
+        var formatError: NSError?
+        guard let input = runtime.formatChatMessages(chatMessages, error: &formatError) else {
+            messages.removeAll { $0.id == assistantID }
+            isGenerating = false
+            status = formatError?.localizedDescription ?? "Could not format this model's chat template."
+            persist()
+            return
+        }
         let benchmarkFilename = UserDefaults.standard.string(forKey: modelKey)
         let generationStarted = Date()
         var emittedPieces = 0
