@@ -94,16 +94,27 @@ final class WorkspaceStore: ObservableObject {
             selectInstalledModel(listing.filename)
             return
         }
+        if let expected = listing.expectedBytes, expected > 0,
+           let attributes = try? FileManager.default.attributesOfFileSystem(forPath: modelFolder.path),
+           let free = (attributes[.systemFreeSize] as? NSNumber)?.int64Value,
+           free < expected + 256 * 1024 * 1024 {
+            status = "Not enough free storage. This file needs about \(ByteCountFormatter.string(fromByteCount: expected, countStyle: .file)) plus temporary download space."
+            return
+        }
         downloadingModelID = listing.id
         downloadStatus = "Downloading \(listing.name)…"
         status = nil
         Task {
             do {
                 let (temporaryURL, response) = try await URLSession.shared.download(from: listing.url)
-                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                     throw URLError(.badServerResponse)
                 }
-                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
+                let downloaded = (try FileManager.default.attributesOfItem(atPath: temporaryURL.path)[.size] as? NSNumber)?.int64Value ?? -1
+                if let expected = listing.expectedBytes, expected > 0, downloaded != expected {
+                    throw NSError(domain: "SmolMaxx.Download", code: 2, userInfo: [NSLocalizedDescriptionKey: "Downloaded file size did not match the publisher's metadata. The file was not installed."])
+                }
+                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination.path) }
                 try FileManager.default.moveItem(at: temporaryURL, to: destination)
                 UserDefaults.standard.set(listing.filename, forKey: modelKey)
                 refreshInstalledModel()

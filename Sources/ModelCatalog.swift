@@ -13,6 +13,7 @@ struct ModelListing: Identifiable {
     let recommended: Bool
     let useCase: String
     let estimatedSpeed: String
+    var expectedBytes: Int64? = nil
 
     var deviceWarning: String? {
         switch id {

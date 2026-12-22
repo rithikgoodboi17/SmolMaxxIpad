@@ -28,7 +28,7 @@ Therefore, this version must not be described as capable of generating with 14B/
 
 ## Model catalogue
 
-The app now includes a curated built-in catalogue plus live Hugging Face GGUF repository search, paged in batches of 100. The browser lists available single-file GGUF variants and publisher-reported file sizes. Split GGUF download sets are deliberately disabled because the app does not yet download and validate all shards as one atomic model. The current chat engine's ability to load a model depends on its architecture support, quantization support, context/KV cache, Metal allocations, and available memory. A model's file size alone does not determine its runtime memory.
+The app now includes a curated built-in catalogue plus live Hugging Face GGUF repository search, paged in batches of 100. The browser lists available single-file GGUF variants and publisher-reported file sizes. Downloads check available storage when file-size metadata is present and verify the downloaded byte count before installing. Split GGUF download sets are deliberately disabled because the app does not yet download and validate all shards as one atomic model. The current chat engine's ability to load a model depends on its architecture support, quantization support, context/KV cache, Metal allocations, and available memory. A model's file size alone does not determine its runtime memory.
 
 Community entries may be downloaded for experimentation, but downloading does not imply the current chat engine can load or generate with them. Check the model card, license, architecture, quantization and file size before downloading. Begin with a small instruct model and a short context window while validating the device build.
 
