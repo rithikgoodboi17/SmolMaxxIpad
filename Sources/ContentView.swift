@@ -52,7 +52,10 @@ struct ContentView: View {
                     navigationTabs
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
-                            if selectedTab == "Models" { modelStorePanel; StorageStreamingPanel() }
+                            if selectedTab == "Models" {
+                                modelStorePanel
+                                StorageStreamingPanel()
+                            }
                             else if selectedTab == "Server" { serverPanel }
                             else {
                                 modelPanel
@@ -257,7 +260,8 @@ struct ContentView: View {
                     .overlay(Image(systemName: "cpu").foregroundStyle(accent).font(.system(size: 18)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
-                    Text("\(model.family) · \(model.parameters) parameters").font(.system(size: 10)).foregroundStyle(muted)                }
+                    Text("\(model.family) · \(model.parameters) parameters").font(.system(size: 10)).foregroundStyle(muted)
+                }
                 Spacer()
                 if model.recommended {
                     Text("PICK").font(.system(size: 8, weight: .bold)).tracking(0.7).foregroundStyle(accent)
@@ -516,7 +520,8 @@ struct ContentView: View {
                     Toggle("Summarize older turns", isOn: $summarizeHistory)
                     Text("Rolling summaries are not implemented yet. Prompt history currently uses a conservative character estimate.")
                         .font(.footnote).foregroundStyle(.secondary)
-                }                Section("Storage & runtime") {
+                }
+                Section("Storage & runtime") {
                     LabeledContent("Model storage", value: ByteCountFormatter.string(fromByteCount: store.modelStorageUsed, countStyle: .file))
                     LabeledContent("Engine", value: "llama.cpp · device test pending")
                     LabeledContent("Metal", value: "Compiled; GPU offload configurable")
