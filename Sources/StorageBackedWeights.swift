@@ -16,7 +16,21 @@ struct StreamingTensorRecord: Identifiable {
 }
 
 /// Header-only index. Opening a checkpoint reads JSON headers, never tensor payloads.
-final class SafetensorsModelIndex {
+protocol StreamingCheckpointIndex {
+    var sourceURL: URL { get }
+    var tensors: [String: StreamingTensorRecord] { get }
+    var shardCount: Int { get }
+    var totalWeightBytes: UInt64 { get }
+    var formatDescription: String { "SafeTensors" }
+
+    var layerIndices: [Int] { get }
+    var expertLocations: [(layer: Int, expert: Int)] { get }
+    var formatDescription: String { get }
+    func tensors(inLayer layer: Int) -> [StreamingTensorRecord]
+    func tensors(inLayer layer: Int, expert: Int) -> [StreamingTensorRecord]
+}
+
+final class SafetensorsModelIndex: StreamingCheckpointIndex {
     let sourceURL: URL
     let tensors: [String: StreamingTensorRecord]
     let shardCount: Int
@@ -125,7 +139,7 @@ final class SafetensorsModelIndex {
                     shape: shape,
                     dataOffset: dataBytes + start,
                     byteCount: end - start,
-                    layerIndex: captureIndex(in: name, pattern: #"(?:layers|layer|blocks|block|h)\.(\d+)"#),
+                    layerIndex: captureIndex(in: name, pattern: #"(?:layers|layer|blocks|block|blk|h)\.(\d+)"#),
                     expertIndex: captureIndex(in: name, pattern: #"(?:experts?|expert)\.(\d+)"#)
                 )
             }
@@ -252,7 +266,7 @@ struct StreamingReadStatistics {
 /// Bounded, file-backed tensor access. Dense layer weights can be consumed as
 /// chunks; MoE expert tensors can be promoted into a capped LRU resident cache.
 final class StorageBackedWeightStore {
-    let index: SafetensorsModelIndex
+    let index: any StreamingCheckpointIndex
     let cacheLimitBytes: UInt64
     private let lock = NSLock()
     private var expertCache: [String: (tensors: [String: Data], bytes: UInt64, stamp: UInt64)] = [:]
@@ -262,7 +276,7 @@ final class StorageBackedWeightStore {
     private var hits: UInt64 = 0
     private var misses: UInt64 = 0
 
-    init(index: SafetensorsModelIndex, cacheLimitBytes: UInt64 = 128 * 1024 * 1024) {
+    init(index: any StreamingCheckpointIndex, cacheLimitBytes: UInt64 = 128 * 1024 * 1024) {
         self.index = index
         self.cacheLimitBytes = max(16 * 1024 * 1024, cacheLimitBytes)
     }
@@ -358,10 +372,10 @@ final class StorageBackedWeightStore {
 
 @MainActor
 final class StorageStreamingPanelModel: ObservableObject {
-    @Published var report = "Choose a SafeTensors checkpoint to inspect its layer and expert layout."
+    @Published var report = "Choose a GGUF or SafeTensors checkpoint to inspect its layer and expert layout."
     @Published var isScanning = false
     @Published var isProbing = false
-    @Published var index: SafetensorsModelIndex?
+    @Published var index: (any StreamingCheckpointIndex)?
     @Published var probeResult: String?
     @Published var cacheResult: String?
     private var store: StorageBackedWeightStore?
@@ -384,12 +398,17 @@ final class StorageStreamingPanelModel: ObservableObject {
         store = nil
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let parsed = try SafetensorsModelIndex.open(at: url)
+                let parsed: any StreamingCheckpointIndex
+                if url.pathExtension.lowercased() == "gguf" {
+                    parsed = try GGUFModelIndex.open(at: url)
+                } else {
+                    parsed = try SafetensorsModelIndex.open(at: url)
+                }
                 let weightSize = ByteCountFormatter.string(fromByteCount: Int64(clamping: parsed.totalWeightBytes), countStyle: .file)
                 DispatchQueue.main.async {
                     self.index = parsed
                     self.store = StorageBackedWeightStore(index: parsed)
-                    self.report = "\(parsed.tensors.count.formatted()) tensors · \(parsed.layerIndices.count) layers · \(parsed.expertLocations.count) routed experts · \(parsed.shardCount) shard(s) · \(weightSize) weights"
+                    self.report = "\(parsed.formatDescription) · \(parsed.tensors.count.formatted()) tensors · \(parsed.layerIndices.count) layers · \(parsed.expertLocations.count) routed experts · \(parsed.shardCount) shard(s) · \(weightSize) weights"
                     self.isScanning = false
                 }
             } catch {
@@ -470,12 +489,12 @@ struct StorageStreamingPanel: View {
             }
             Text("Layer streaming + expert paging")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
-            Text("Inspect a SafeTensors checkpoint without loading all its weights. The reader streams dense layers in bounded chunks and can warm individual MoE experts into a capped cache.")
+            Text("Inspect GGUF or SafeTensors checkpoints without loading all their weights. The reader streams indexed tensors in bounded chunks and can warm individually stored MoE experts into a capped cache.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Button {
                 showImporter = true
             } label: {
-                Label("Inspect SafeTensors checkpoint", systemImage: "folder.badge.plus")
+                Label("Inspect model checkpoint", systemImage: "folder.badge.plus")
                     .font(.system(size: 12, weight: .semibold))
                     .frame(maxWidth: .infinity).padding(.vertical, 11)
             }
