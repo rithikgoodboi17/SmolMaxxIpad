@@ -70,7 +70,7 @@ final class HuggingFaceGGUFSearch: ObservableObject {
         let quant = ["Q4_K_M","Q4_K_S","Q5_K_M","Q5_K_S","Q4_0","Q3_K_M","Q6_K","Q8_0","IQ4_XS","IQ3_M","IQ2_M","F16","BF16"].first { upper.contains($0) } ?? "GGUF"
         let slug = (model.id + "-" + filename).lowercased().unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : "-" }
         let id = String(slug).split(separator: "-").joined(separator: "-")
-        return ModelListing(id: String(id.prefix(90)), name: model.id + " · " + filename, family: "Hugging Face community", parameters: "Community", quantization: quant, size: file.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Unknown size", description: "Community GGUF. Check its model card and license. Downloading does not guarantee compatibility or that it fits this iPad.", url: url, filename: localFilename, recommended: false, useCase: "Community GGUF", estimatedSpeed: "Not measured")
+        return ModelListing(id: String(id.prefix(90)), name: model.id + " · " + filename, family: "Hugging Face community", parameters: "Community", quantization: quant, size: file.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "Unknown size", description: "Community GGUF. Check its model card and license. Downloading does not guarantee compatibility or that it fits this iPad.", url: url, filename: localFilename, recommended: false, useCase: "Community GGUF", estimatedSpeed: "Not measured", expectedBytes: file.size)
     }
 }
 
