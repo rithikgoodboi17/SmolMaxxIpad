@@ -9,6 +9,7 @@ A native iPad-first local AI workspace for standard iPadOS sandboxing and unsign
 - Local chat-history persistence and incremental response streaming
 - GGUF import into app-owned Documents/Models storage
 - Native Objective-C++ llama.cpp integration pinned to v1.2.0
+- Model-native chat formatting through each GGUF tokenizer.chat_template; unsupported/missing templates now produce a clear error instead of sending malformed User/Assistant text
 - GGUF model loading with mmap enabled and iOS ARM64 Metal build
 - Runtime controls for context size, GPU layers, temperature and output length
 - In-app model catalogue with five curated GGUF downloads, descriptions, search and installed-model management
@@ -21,7 +22,7 @@ A native iPad-first local AI workspace for standard iPadOS sandboxing and unsign
 - Extended-memory diagnostic accurately reports that this build does not request Apple's increased-memory entitlement
 - GitHub Actions builds unsigned IPAs, validates executable metadata, publishes releases and updates the AltStore source feed
 
-**Device validation still required:** CI compilation does not prove real model inference. Download a GGUF model on the iPad, load it, send a prompt, and run the speed test. The speed estimate is a rough M2-class planning range, not a guaranteed performance figure. Model-specific chat templates and tokenizer-aware context budgeting are not yet implemented. Rolling summaries and functional thinking modes are not implemented.
+**Device validation still required:** CI compilation does not prove real model inference. Download a GGUF model on the iPad, load it, send a prompt, and run the speed test. The speed estimate is a rough M2-class planning range, not a guaranteed performance figure. Tokenizer-aware context budgeting is still planned. Model-native chat templates are applied where llama.cpp supports the template embedded in the GGUF. Rolling summaries and functional thinking modes are not implemented.
 
 ## Install and update
 
@@ -63,3 +64,8 @@ The catalogue includes larger experimental GGUF entries. Their downloadable file
 - Model file sizes and performance ranges are approximate; download hosts can change their files.
 - 10B+ entries are included for discovery and are marked as not expected to run on this 8 GB iPad.
 - Liquid Glass uses native SwiftUI glass effects on supported OS versions and material fallbacks elsewhere.
+
+
+## Large-model inference direction
+
+SmolMaxx is intended to investigate storage-backed, memory-tiered inference rather than simply trying to load arbitrarily large GGUF files into RAM. AirLLM's approach is layer-wise weight streaming and prefetching; Colibrì's approach targets sparse mixture-of-experts models by keeping dense/shared weights resident and paging routed experts from NVMe. Neither desktop implementation can be dropped directly into iPadOS: AirLLM depends on a Python/PyTorch/Transformers stack and GPU assumptions that do not map to iOS, while desktop Colibrì targets a different OS, storage and accelerator environment. The iPad version needs a native Swift/Objective-C++/Metal design with explicit file-backed weight access, bounded page/cache residency, prefetch scheduling, cancellation and memory-pressure handling. iPad unified memory is shared by CPU and GPU, so streaming can reduce the resident weight footprint but cannot remove the memory needed for activations, KV cache, runtime buffers and the app itself. Performance will be bounded by iPad flash I/O and memory bandwidth. Large dense models and very large MoE models must not be advertised as runnable until measured end-to-end on device.

@@ -85,6 +85,7 @@ struct ContentView: View {
     }
 
     private var header: some View {
+        smolGlassCluster(liquidGlassEnabled) {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 13).fill(accent.opacity(0.17)).frame(width: 42, height: 42)
@@ -105,10 +106,12 @@ struct ContentView: View {
                 Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.black).frame(width: 42, height: 42).background(accent, in: RoundedRectangle(cornerRadius: 13)).smolGlass(liquidGlassEnabled)
             }
+        }
         }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 12)
     }
 
     private var navigationTabs: some View {
+        smolGlassCluster(liquidGlassEnabled) {
         HStack(spacing: 7) {
             ForEach(["Home", "Models", "Agents", "Studio"], id: \.self) { tab in
                 Button { selectedTab = tab } label: {
@@ -122,6 +125,7 @@ struct ContentView: View {
                         .smolGlass(liquidGlassEnabled)
                 }
             }
+        }
         }.padding(.horizontal, 18).padding(.bottom, 5)
     }
 
@@ -456,6 +460,7 @@ struct ContentView: View {
     }
 
     private var composer: some View {
+        smolGlassCluster(liquidGlassEnabled) {
         HStack(spacing: 10) {
             Button { showImporter = true } label: { Image(systemName: "paperclip").font(.system(size: 17)).foregroundStyle(muted).frame(width: 34, height: 42) }
             TextField("Message smolmax…", text: $prompt, axis: .vertical).lineLimit(1...4).font(.system(size: 13)).foregroundStyle(ink)
@@ -473,6 +478,7 @@ struct ContentView: View {
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
         .smolGlass(liquidGlassEnabled)
+        }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
     }
 
@@ -560,17 +566,22 @@ struct ContentView: View {
 
 
 private extension View {
-    @ViewBuilder
     func smolPanel(_ enabled: Bool, cornerRadius: CGFloat) -> some View {
-        if enabled {
-            if #available(iOS 26.0, *) {
-                self.background(.clear).glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-            } else {
-                self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius))
+        self
+            .background(enabled ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(enabled ? 0.075 : 0.045), lineWidth: 1)
             }
-        } else {
-            self.background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: cornerRadius))
-        }
+    }
+
+    @ViewBuilder
+    func smolGlassCluster<Content: View>(_ enabled: Bool, @ViewBuilder content: () -> Content) -> some View {
+        if enabled {
+            if #available(iOS 26.0, *) { GlassEffectContainer(spacing: 12) { content() } }
+            else { content() }
+        } else { content() }
     }
 
     @ViewBuilder

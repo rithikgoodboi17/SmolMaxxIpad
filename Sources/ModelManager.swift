@@ -22,7 +22,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var lastTokensPerSecond: Double?
     @Published var benchmarkSpeeds: [String: Double] = [:]
     private let engine = LlamaEngine()
-    private let messagesKey = "smolmax.chat.messages.v1"
+    private let messagesKey = "smolmax.chat.messages.v2"
     private let modelKey = "smolmax.model.filename.v1"
     private let modelFolder: URL
 
