@@ -8,8 +8,6 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var selectedTab = "Home"
     @State private var modelSearch = ""
-    @State private var agentSearch = ""
-    @AppStorage("smolmax.agent.id") private var selectedAgentID = "tutor-1"
     @AppStorage("smolmax.context.tokens") private var contextTokens = 2048
     @AppStorage("smolmax.gpu.layers") private var gpuLayers = 0
     @AppStorage("smolmax.thinking.mode") private var thinkingMode = "Balanced"
@@ -22,14 +20,11 @@ struct ContentView: View {
     @AppStorage("smolmax.compact.chat") private var compactChat = false
     @AppStorage("smolmax.auto.load") private var autoLoadLastModel = false
     @AppStorage("smolmax.liquid.glass") private var liquidGlassEnabled = true
+    @AppStorage("smolmax.performance.overlay") private var showPerformanceOverlay = false
+    @State private var performanceOverlayOffset = CGSize.zero
 
     private var ink: Color { .primary }
     private var muted: Color { .secondary }
-    private var selectedAgent: AgentPreset { AgentCatalog.all.first(where: { $0.id == selectedAgentID }) ?? AgentCatalog.all[0] }
-    private var filteredAgents: [AgentPreset] {
-        guard !agentSearch.isEmpty else { return AgentCatalog.all }
-        return AgentCatalog.all.filter { $0.name.localizedCaseInsensitiveContains(agentSearch) || $0.category.localizedCaseInsensitiveContains(agentSearch) || $0.description.localizedCaseInsensitiveContains(agentSearch) }
-    }
     private var accent: Color {
         switch accentChoice {
         case "Purple": return Color(red: 0.68, green: 0.52, blue: 1)
@@ -58,8 +53,7 @@ struct ContentView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             if selectedTab == "Models" { modelStorePanel }
-                            else if selectedTab == "Agents" { agentsPanel }
-                            else if selectedTab == "Studio" { toolsPanel }
+                            else if selectedTab == "Server" { serverPanel }
                             else {
                                 modelPanel
                                 if store.modelName == nil { recommendationsPanel }
@@ -71,6 +65,7 @@ struct ContentView: View {
                     if selectedTab == "Home" { composer }
                 }
             }
+            .overlay(alignment: .topTrailing) { if showPerformanceOverlay { performanceOverlay.padding(.top, 76).padding(.trailing, 12).offset(performanceOverlayOffset).gesture(DragGesture().onChanged { performanceOverlayOffset = CGSize(width: $0.translation.width, height: $0.translation.height) }) } }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings) { settingsSheet }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
@@ -92,8 +87,8 @@ struct ContentView: View {
                 Image(systemName: "waveform.path").font(.system(size: 20, weight: .semibold)).foregroundStyle(accent)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("smolmax").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(ink)
-                Text("LOCAL INTELLIGENCE").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(1.8).foregroundStyle(muted)
+                Text("SmolMaxx").font(.system(size: 20, weight: .bold)).foregroundStyle(ink)
+                Text("ON-DEVICE AI").font(.system(size: 9, weight: .semibold)).tracking(1.8).foregroundStyle(muted)
             }
             Spacer()
             Button { showSettings = true } label: {
@@ -113,10 +108,10 @@ struct ContentView: View {
     private var navigationTabs: some View {
         smolGlassCluster(liquidGlassEnabled) {
         HStack(spacing: 7) {
-            ForEach(["Home", "Models", "Agents", "Studio"], id: \.self) { tab in
+            ForEach(["Home", "Models", "Server"], id: \.self) { tab in
                 Button { selectedTab = tab } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: tab == "Home" ? "bubble.left.and.bubble.right" : (tab == "Models" ? "square.grid.2x2" : (tab == "Agents" ? "person.2" : "wand.and.stars")))
+                        Image(systemName: tab == "Home" ? "bubble.left.and.bubble.right" : (tab == "Models" ? "square.grid.2x2" : (tab == "Server" ? "network" : "square.grid.2x2")))
                         Text(tab)
                     }.font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(selectedTab == tab ? .black : muted)
@@ -312,62 +307,6 @@ struct ContentView: View {
         }.disabled(store.downloadingModelID != nil || model.id == "qwen14" || model.id == "qwen32")
     }
 
-    private var activeAgentPanel: some View {
-        HStack(spacing: 12) {
-            Image(systemName: selectedAgent.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(accent)
-                .frame(width: 42, height: 42).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("ACTIVE AGENT").font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(muted)
-                Text(selectedAgent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
-                Text(selectedAgent.category).font(.system(size: 10)).foregroundStyle(muted)
-            }
-            Spacer()
-            Button("Change") { selectedTab = "Agents" }.font(.system(size: 12, weight: .semibold))
-        }.padding(13).smolPanel(liquidGlassEnabled, cornerRadius: 17)
-    }
-
-    private var agentsPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Agent Store").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(ink)
-            Text("\(AgentCatalog.all.count) specialist presets for tutoring, coding, writing, research, maths, science and more. Agents use your selected local model; they are not separate model downloads.")
-                .font(.system(size: 13)).foregroundStyle(muted)
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(muted)
-                TextField("Search agents", text: $agentSearch).font(.system(size: 14))
-            }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            HStack {
-                Text("SPECIALISTS").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(muted)
-                Spacer()
-                Text("\(filteredAgents.count) shown").font(.system(size: 11)).foregroundStyle(muted)
-            }
-            ForEach(filteredAgents) { agent in
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(spacing: 10) {
-                        Image(systemName: agent.icon).font(.system(size: 17)).foregroundStyle(accent)
-                            .frame(width: 38, height: 38).background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(agent.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
-                            Text(agent.category).font(.system(size: 10)).foregroundStyle(muted)
-                        }
-                        Spacer()
-                        if selectedAgentID == agent.id {
-                            Label("Active", systemImage: "checkmark.circle.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
-                        }
-                    }
-                    Text(agent.description).font(.system(size: 11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-                    Button(selectedAgentID == agent.id ? "Selected" : "Use this agent") {
-                        selectedAgentID = agent.id
-                        UserDefaults.standard.set(agent.systemPrompt, forKey: "smolmax.agent.prompt")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .buttonStyle(.borderedProminent)
-                    .tint(accent)
-                    .disabled(selectedAgentID == agent.id)
-                }.padding(14).smolPanel(liquidGlassEnabled, cornerRadius: 17)
-            }
-        }
-    }
-
     private var installedModelsPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -398,13 +337,13 @@ struct ContentView: View {
     private var chatPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Conversation").font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text("Chat").font(.system(size: 18, weight: .bold)).foregroundStyle(ink)
                 Spacer()
                 Button("New chat") { store.clearChat() }.font(.system(size: 11, weight: .medium)).foregroundStyle(accent)
             }
             if store.messages.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("A little more room to think.").font(.system(size: 25, weight: .semibold, design: .rounded)).foregroundStyle(ink)
+                    Text("What can I help with?").font(.system(size: 25, weight: .semibold)).foregroundStyle(ink)
                     Text(store.isModelLoaded ? "Your local model is ready. Ask it anything." : "Download a recommended model above or import a GGUF file to prepare your local setup.")
                         .font(.system(size: 13)).foregroundStyle(muted).lineSpacing(4)
                     HStack(spacing: 8) {
@@ -434,29 +373,53 @@ struct ContentView: View {
         }
     }
 
-    private var toolsPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Studio").font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(ink)
-            toolRow("Web research", "Search the web and cite sources", "globe")
-            toolRow("Voice & dictation", "Speak naturally to your assistant", "waveform")
-            toolRow("Camera vision", "Share what your camera sees", "camera")
-            toolRow("Create files", "Documents, slides and images", "doc.badge.plus")
-            toolRow("Local web server", "Open your iPad workspace in a browser", "network")
-            Text("These modules are planned and are not enabled in this build.").font(.system(size: 11)).foregroundStyle(muted).padding(.top, 4)
-        }.padding(16).background(Color(red: 0.065, green: 0.078, blue: 0.115), in: RoundedRectangle(cornerRadius: 19))
+    private var serverPanel: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Your AI server").font(.largeTitle.weight(.bold))
+            Text("Private AI across your home network").font(.title3).foregroundStyle(.secondary)
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("On-device inference", systemImage: "cpu").font(.headline)
+                    Text(store.isModelLoaded ? "A model is loaded on this iPad." : "Load a GGUF model on Home before sharing inference.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("The authenticated LAN listener and browser interface are not active in this build. This screen does not pretend a server is running.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Multi-device cluster", systemImage: "point.3.connected.trianglepath.dotted")
+                    Text("A cluster needs secure pairing, compatible runtimes and explicit layer/expert sharding. Devices do not automatically pool their RAM.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Background hosting", systemImage: "moon.zzz")
+                    Text("iPadOS may suspend an app in the background. Background transfers and limited system-approved tasks are possible, but an unrestricted always-on server cannot be guaranteed.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
-    private func toolRow(_ title: String, _ detail: String, _ icon: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 17)).foregroundStyle(accent).frame(width: 38, height: 38)
-                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
-                Text(detail).font(.system(size: 10)).foregroundStyle(muted)
+    private var performanceOverlay: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Circle().fill(store.isGenerating ? .green : .secondary).frame(width: 7, height: 7)
+                Text("PERFORMANCE").font(.caption2.weight(.bold))
+                Spacer()
+                Button { showPerformanceOverlay = false } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
             }
-            Spacer()
-            Text("PLANNED").font(.system(size: 8, weight: .bold)).tracking(0.8).foregroundStyle(muted)
-        }.padding(.vertical, 3)
+            LabeledContent("Speed", value: store.lastTokensPerSecond.map { String(format: "%.1f tok/s", $0) } ?? "—")
+            LabeledContent("Thermal", value: ProcessInfo.processInfo.thermalState.smolLabel)
+            LabeledContent("Device memory", value: ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))
+            LabeledContent("Model", value: store.modelName ?? "None")
+        }
+        .font(.caption).padding(12).frame(width: 220)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
     }
 
     private var composer: some View {
@@ -541,6 +504,15 @@ struct ContentView: View {
                     Text("iPadOS has no supported public runtime API for an app to inspect its own increased-memory entitlement. This build does not include Apple's entitlement, and AltStore cannot grant it. This reports the app's build configuration, not free RAM.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Section("Performance overlay") {
+                    Toggle("Show floating performance panel", isOn: $showPerformanceOverlay)
+                    Text("Shows measured generation speed, thermal state and device memory class. iPadOS does not provide a reliable per-app free-memory reading here.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("Server & network") {
+                    LabeledContent("LAN server", value: "Not running")
+                    LabeledContent("Device pairing", value: "Not configured")
+                    Text("Network sharing must use explicit start, authenticated pairing and local-network permission.").font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("Long conversation memory") {
                     Toggle("Summarize older turns", isOn: $summarizeHistory)
                     Text("Rolling summaries are not implemented yet. Prompt history currently uses a conservative character estimate.")
@@ -594,6 +566,18 @@ private extension View {
             }
         } else {
             self
+        }
+    }
+}
+
+private extension ProcessInfo.ThermalState {
+    var smolLabel: String {
+        switch self {
+        case .nominal: return "Nominal"
+        case .fair: return "Fair"
+        case .serious: return "Serious"
+        case .critical: return "Critical"
+        @unknown default: return "Unknown"
         }
     }
 }

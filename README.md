@@ -47,7 +47,7 @@ This app does not request Apple's increased-memory entitlement. iPadOS does not 
 
 ## Still planned
 
-Secure opt-in LAN server, dictation and speech, camera vision, web research with citations, image generation, document export and optional account sync remain planned. These features are not presented as working until implemented and tested. Remote services will be opt-in and will not be described as local inference.
+Authenticated LAN inference server, multi-device model sharding, browser workspace, dictation and speech, camera vision, web research with citations, image generation, document export and optional account sync remain planned. These features are not presented as working until implemented and tested. Remote services will be opt-in and will not be described as local inference.
 
 
 ## First-use guide (iPad)
