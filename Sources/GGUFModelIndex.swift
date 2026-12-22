@@ -47,6 +47,29 @@ private final class GGUFHeaderReader {
         return bytes.enumerated().reduce(UInt64(0)) { $0 | (UInt64($1.element) << (UInt64($1.offset) * 8)) }
     }
 
+    func readUnsignedInteger(type: UInt32) throws -> UInt64? {
+        switch type {
+        case 0: return UInt64(try readUInt8())
+        case 1:
+            let value = Int8(bitPattern: try readUInt8())
+            return value >= 0 ? UInt64(value) : nil
+        case 2: return UInt64(try readUInt16())
+        case 3:
+            let bytes = try read(2)
+            let value = Int16(bitPattern: UInt16(bytes[0]) | (UInt16(bytes[1]) << 8))
+            return value >= 0 ? UInt64(value) : nil
+        case 4: return UInt64(try readUInt32())
+        case 5:
+            let value = Int32(bitPattern: try readUInt32())
+            return value >= 0 ? UInt64(value) : nil
+        case 10: return try readUInt64()
+        case 11:
+            let value = Int64(bitPattern: try readUInt64())
+            return value >= 0 ? UInt64(value) : nil
+        default: return nil
+        }
+    }
+
     func readString(maxBytes: UInt64 = 16 * 1024 * 1024) throws -> String {
         let length = try readUInt64()
         guard length <= maxBytes, length <= UInt64(Int.max) else {
@@ -218,15 +241,15 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
         for _ in 0..<metadataCount {
             let key = try reader.readString()
             let type = try reader.readUInt32()
-            if key == "general.alignment", type == 4 {
-                alignment = UInt64(try reader.readUInt32())
-            } else if key == "general.alignment", type == 10 {
-                alignment = try reader.readUInt64()
-            } else if key == "split.count", type == 4 {
-                splitCount = Int(try reader.readUInt32())
-            } else if key == "split.count", type == 10 {
-                let value = try reader.readUInt64()
-                guard value <= 9999 else { throw GGUFIndexError.invalidSplitCount }
+            if key == "general.alignment" {
+                guard let value = try reader.readUnsignedInteger(type: type) else {
+                    throw GGUFIndexError.invalidAlignment
+                }
+                alignment = value
+            } else if key == "split.count" {
+                guard let value = try reader.readUnsignedInteger(type: type), value <= 9999 else {
+                    throw GGUFIndexError.invalidSplitCount
+                }
                 splitCount = Int(value)
             } else {
                 try reader.skipMetadataValue(type: type)
