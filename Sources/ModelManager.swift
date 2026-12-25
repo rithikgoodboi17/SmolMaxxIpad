@@ -114,7 +114,7 @@ final class WorkspaceStore: ObservableObject {
                 if let expected = listing.expectedBytes, expected > 0, downloaded != expected {
                     throw NSError(domain: "SmolMaxx.Download", code: 2, userInfo: [NSLocalizedDescriptionKey: "Downloaded file size did not match the publisher's metadata. The file was not installed."])
                 }
-                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination.path) }
+                if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
                 try FileManager.default.moveItem(at: temporaryURL, to: destination)
                 UserDefaults.standard.set(listing.filename, forKey: modelKey)
                 refreshInstalledModel()

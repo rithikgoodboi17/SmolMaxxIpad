@@ -52,7 +52,9 @@ final class HuggingFaceGGUFSearch: ObservableObject {
             skip += page.count
             hasMore = page.count == pageSize
             if models.isEmpty { error = "No GGUF repositories found. Try Qwen, Gemma, Llama, DeepSeek or Kimi." }
-        } catch { error = "Hugging Face search failed: \(error.localizedDescription)" }
+        } catch let caughtError {
+            error = "Hugging Face search failed: \(caughtError.localizedDescription)"
+        }
     }
 
     func files(_ model: HFModel) -> [HFFile] {
