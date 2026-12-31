@@ -164,12 +164,18 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
         }.sorted { ($0.layer, $0.expert) < ($1.layer, $1.expert) }
     }
 
-    private init(sourceURL: URL, records: [String: StreamingTensorRecord], shardCount: Int, version: UInt32) {
+    private init(sourceURL: URL, records: [String: StreamingTensorRecord], shardCount: Int, version: UInt32) throws {
         self.sourceURL = sourceURL
         self.tensors = records
         self.shardCount = shardCount
         self.version = version
-        self.totalWeightBytes = records.values.reduce(UInt64(0)) { $0 &+ $1.byteCount }
+        var total: UInt64 = 0
+        for record in records.values {
+            let (next, overflow) = total.addingReportingOverflow(record.byteCount)
+            guard !overflow else { throw GGUFIndexError.totalWeightSizeOverflow }
+            total = next
+        }
+        self.totalWeightBytes = total
     }
 
     func tensors(inLayer layer: Int) -> [StreamingTensorRecord] {
@@ -206,7 +212,7 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
             }
         }
         guard !all.isEmpty else { throw GGUFIndexError.noTensors }
-        return GGUFModelIndex(sourceURL: inputURL, records: all, shardCount: paths.count, version: version)
+        return try GGUFModelIndex(sourceURL: inputURL, records: all, shardCount: paths.count, version: version)
     }
 
     private static func splitShardURLs(firstCount: Int, firstURL: URL) throws -> [URL] {
@@ -216,10 +222,14 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
         let pattern = #"-(\d{5})-of-(\d{5})\.gguf$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: filename, range: NSRange(filename.startIndex..., in: filename)),
-              let range = Range(match.range(at: 1), in: filename) else {
+              let range = Range(match.range(at: 1), in: filename),
+              let totalRange = Range(match.range(at: 2), in: filename) else {
             throw GGUFIndexError.invalidSplitFilename
         }
         guard Int(filename[range]) == 1 else { throw GGUFIndexError.expectedFirstSplit }
+        guard Int(filename[totalRange]) == firstCount else {
+            throw GGUFIndexError.filenameSplitCountMismatch
+        }
         var paths: [URL] = []
         for part in 1...firstCount {
             var name = filename
@@ -398,6 +408,7 @@ private enum GGUFIndexError: LocalizedError {
     case unsupportedMetadataType(UInt32)
     case invalidSplitCount
     case invalidSplitFilename
+    case filenameSplitCountMismatch
     case expectedFirstSplit
     case missingSplit(String)
     case inconsistentShardVersion
@@ -412,6 +423,7 @@ private enum GGUFIndexError: LocalizedError {
     case unsupportedTensorType(UInt32, String)
     case tensorSizeOverflow(String)
     case fileSizeUnavailable
+    case totalWeightSizeOverflow
     case noTensors
 
     var errorDescription: String? {
