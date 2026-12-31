@@ -298,6 +298,12 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
             }
             let type = try reader.readUInt32()
             let relativeOffset = try reader.readUInt64()
+            guard dimensions.allSatisfy({ $0 <= UInt64(Int.max) }) else {
+                throw GGUFIndexError.invalidTensorDimensions(name)
+            }
+            guard relativeOffset % alignment == 0 else {
+                throw GGUFIndexError.misalignedTensorOffset(name)
+            }
             let bytes = try tensorByteCount(type: type, dimensions: dimensions, name: name)
             descriptors.append((name, dimensions, type, relativeOffset, bytes))
         }
@@ -318,7 +324,7 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
                 id: descriptor.name,
                 shardURL: url,
                 dtype: "GGML type \(descriptor.type)",
-                shape: descriptor.dimensions.map { Int(clamping: $0) },
+                shape: descriptor.dimensions.map { Int($0) },
                 dataOffset: absolute,
                 byteCount: descriptor.byteCount,
                 layerIndex: captureIndex(in: descriptor.name, pattern: #"(?:layers|layer|blocks|block|blk|h)\.(\d+)"#),
@@ -418,6 +424,7 @@ private enum GGUFIndexError: LocalizedError {
     case duplicateTensor(String)
     case invalidAlignment
     case invalidTensorDimensions(String)
+    case misalignedTensorOffset(String)
     case tensorOutsideFile(String)
     case offsetOverflow
     case unsupportedTensorType(UInt32, String)
@@ -449,6 +456,7 @@ private enum GGUFIndexError: LocalizedError {
         case .duplicateTensor(let name): return "Duplicate tensor name in split GGUF: \(name)."
         case .invalidAlignment: return "GGUF declares invalid tensor alignment."
         case .invalidTensorDimensions(let name): return "Tensor \(name) has unsupported dimensions."
+        case .misalignedTensorOffset(let name): return "Tensor \(name) does not start at the GGUF-declared alignment boundary."
         case .tensorOutsideFile(let name): return "Tensor \(name) points beyond the end of its shard."
         case .offsetOverflow: return "GGUF tensor offset exceeds the supported file range."
         case .unsupportedTensorType(let type, let name): return "Tensor \(name) uses unsupported GGML type \(type)."
