@@ -308,6 +308,17 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
             descriptors.append((name, dimensions, type, relativeOffset, bytes))
         }
 
+        // Tensor payload ranges in one shard must be disjoint. GGUF may leave
+        // padding between tensors, but overlapping ranges indicate corrupt metadata.
+        let orderedDescriptors = descriptors.sorted { $0.relativeOffset < $1.relativeOffset }
+        for pair in zip(orderedDescriptors, orderedDescriptors.dropFirst()) {
+            let (end, overflow) = pair.0.relativeOffset.addingReportingOverflow(pair.0.byteCount)
+            guard !overflow else { throw GGUFIndexError.offsetOverflow }
+            guard end <= pair.1.relativeOffset else {
+                throw GGUFIndexError.overlappingTensorRanges(pair.1.name)
+            }
+        }
+
         guard reader.offset <= UInt64.max - (alignment - 1) else { throw GGUFIndexError.offsetOverflow }
         let dataStart = ((reader.offset + alignment - 1) / alignment) * alignment
         guard dataStart <= reader.fileSize else { throw GGUFIndexError.truncatedHeader }
@@ -425,6 +436,7 @@ private enum GGUFIndexError: LocalizedError {
     case invalidAlignment
     case invalidTensorDimensions(String)
     case misalignedTensorOffset(String)
+    case overlappingTensorRanges(String)
     case tensorOutsideFile(String)
     case offsetOverflow
     case unsupportedTensorType(UInt32, String)
@@ -457,6 +469,7 @@ private enum GGUFIndexError: LocalizedError {
         case .invalidAlignment: return "GGUF declares invalid tensor alignment."
         case .invalidTensorDimensions(let name): return "Tensor \(name) has unsupported dimensions."
         case .misalignedTensorOffset(let name): return "Tensor \(name) does not start at the GGUF-declared alignment boundary."
+        case .overlappingTensorRanges(let name): return "Tensor \(name) overlaps the preceding tensor's data range."
         case .tensorOutsideFile(let name): return "Tensor \(name) points beyond the end of its shard."
         case .offsetOverflow: return "GGUF tensor offset exceeds the supported file range."
         case .unsupportedTensorType(let type, let name): return "Tensor \(name) uses unsupported GGML type \(type)."
