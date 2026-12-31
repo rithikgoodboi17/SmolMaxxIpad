@@ -231,6 +231,7 @@ enum StreamingStoreError: LocalizedError {
     case noLayer(Int)
     case noExpert(layer: Int, expert: Int)
     case fileSizeUnavailable
+    case invalidOuterSlice(String)
 
     var errorDescription: String? {
         switch self {
@@ -250,6 +251,7 @@ enum StreamingStoreError: LocalizedError {
         case .noLayer(let layer): return "No tensor names were recognized for layer \(layer)."
         case .noExpert(let layer, let expert): return "No tensors were recognized for expert \(expert) in layer \(layer)."
         case .fileSizeUnavailable: return "Could not determine checkpoint file size."
+        case .invalidOuterSlice(let name): return "Tensor \\(name) cannot be divided into the requested equal outer-dimension slice."
         }
     }
 }
@@ -292,11 +294,48 @@ final class StorageBackedWeightStore {
     func streamTensor(named name: String, chunkBytes: Int = 4 * 1024 * 1024,
                       consume: (Data, UInt64) throws -> Void) throws {
         guard let tensor = index.tensors[name] else { throw StreamingStoreError.tensorNotFound(name) }
+        try streamRange(of: tensor, start: 0, length: tensor.byteCount, name: name,
+                        chunkBytes: chunkBytes, consume: consume)
+    }
+
+    /// Reads one equal contiguous slice along the final indexed tensor dimension.
+    /// This is byte I/O only: it does not decode quantization or establish model-specific
+    /// expert ordering. The caller must verify that the architecture stores the desired
+    /// expert in this dimension and that the slice boundaries are quantization-safe.
+    func streamOuterDimensionSlice(named name: String, index sliceIndex: Int,
+                                   chunkBytes: Int = 4 * 1024 * 1024,
+                                   consume: (Data, UInt64) throws -> Void) throws {
+        guard let tensor = index.tensors[name] else { throw StreamingStoreError.tensorNotFound(name) }
+        guard let outerCount = tensor.shape.last, outerCount > 0,
+              sliceIndex >= 0, sliceIndex < outerCount else {
+            throw StreamingStoreError.invalidOuterSlice(name)
+        }
+        let divisor = UInt64(outerCount)
+        guard tensor.byteCount % divisor == 0 else {
+            throw StreamingStoreError.invalidOuterSlice(name)
+        }
+        let sliceBytes = tensor.byteCount / divisor
+        let sliceNumber = UInt64(sliceIndex)
+        guard sliceNumber == 0 || sliceBytes <= UInt64.max / sliceNumber else {
+            throw StreamingStoreError.invalidOuterSlice(name)
+        }
+        let start = sliceNumber * sliceBytes
+        try streamRange(of: tensor, start: start, length: sliceBytes, name: name,
+                        chunkBytes: chunkBytes, consume: consume)
+    }
+
+    private func streamRange(of tensor: StreamingTensorRecord, start: UInt64, length: UInt64,
+                             name: String, chunkBytes: Int,
+                             consume: (Data, UInt64) throws -> Void) throws {
+        guard start <= tensor.byteCount, length <= tensor.byteCount - start,
+              start <= UInt64.max - tensor.dataOffset else {
+            throw StreamingStoreError.tensorOutOfBounds(name)
+        }
         let chunkSize = min(max(64 * 1024, chunkBytes), 16 * 1024 * 1024)
         let handle = try FileHandle(forReadingFrom: tensor.shardURL)
         defer { try? handle.close() }
-        try handle.seek(toOffset: tensor.dataOffset)
-        var remaining = tensor.byteCount
+        try handle.seek(toOffset: tensor.dataOffset + start)
+        var remaining = length
         var offset: UInt64 = 0
         while remaining > 0 {
             let amount = Int(min(remaining, UInt64(chunkSize)))
