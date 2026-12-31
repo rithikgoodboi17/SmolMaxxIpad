@@ -314,6 +314,9 @@ final class StorageBackedWeightStore {
     let index: any StreamingCheckpointIndex
     let cacheLimitBytes: UInt64
     private let lock = NSLock()
+    /// Serializes cache fills so concurrent requests cannot each allocate a full
+    /// expert-sized temporary buffer outside the resident-cache budget.
+    private let prefetchLock = NSLock()
     private var expertCache: [String: (tensors: [String: Data], bytes: UInt64, stamp: UInt64)] = [:]
     private var cacheBytes: UInt64 = 0
     private var nextStamp: UInt64 = 0
@@ -323,7 +326,9 @@ final class StorageBackedWeightStore {
 
     init(index: any StreamingCheckpointIndex, cacheLimitBytes: UInt64 = 128 * 1024 * 1024) {
         self.index = index
-        self.cacheLimitBytes = max(16 * 1024 * 1024, cacheLimitBytes)
+        // A zero-byte budget intentionally disables expert caching. Do not impose
+        // a hidden minimum: callers must be able to enforce a tighter RAM budget. 
+        self.cacheLimitBytes = cacheLimitBytes
     }
 
     var statistics: StreamingReadStatistics {
@@ -412,6 +417,11 @@ final class StorageBackedWeightStore {
     /// Warms one routed expert into the bounded LRU cache. Returns nil when the
     /// expert is larger than the cache budget; such experts remain streamable.
     func prefetchExpert(layer: Int, expert: Int) throws -> [String: Data]? {
+        // Only one cache fill may allocate expert tensors at a time. This makes
+        // the configured budget cover both cached experts and the expert in flight.
+        prefetchLock.lock()
+        defer { prefetchLock.unlock() }
+
         let key = "\(layer):\(expert)"
         lock.lock()
         if var cached = expertCache[key] {
@@ -433,7 +443,18 @@ final class StorageBackedWeightStore {
             guard !overflow else { throw StreamingStoreError.sizeOverflow }
             return next
         }
-        guard total <= cacheLimitBytes else { return nil }
+        // A zero budget or an oversized expert means stream it directly instead.
+        guard total > 0, total <= cacheLimitBytes else { return nil }
+
+        // Evict before allocating the incoming expert, not after. The resident
+        // cache plus this one in-flight load therefore never exceeds the budget.
+        lock.lock()
+        while cacheBytes > cacheLimitBytes - total,
+              let oldest = expertCache.min(by: { $0.value.stamp < $1.value.stamp }) {
+            cacheBytes -= oldest.value.bytes
+            expertCache.removeValue(forKey: oldest.key)
+        }
+        lock.unlock()
 
         var loaded: [String: Data] = [:]
         for tensor in records {
@@ -445,21 +466,6 @@ final class StorageBackedWeightStore {
         }
 
         lock.lock()
-        // A second request may have loaded this expert while this request read from disk.
-        if var cached = expertCache[key] {
-            nextStamp = nextStamp == UInt64.max ? UInt64.max : nextStamp + 1
-            cached.stamp = nextStamp
-            expertCache[key] = cached
-            hits = hits == UInt64.max ? UInt64.max : hits + 1
-            let result = cached.tensors
-            lock.unlock()
-            return result
-        }
-        while cacheBytes > cacheLimitBytes - total,
-              let oldest = expertCache.min(by: { $0.value.stamp < $1.value.stamp }) {
-            cacheBytes -= oldest.value.bytes
-            expertCache.removeValue(forKey: oldest.key)
-        }
         nextStamp = nextStamp == UInt64.max ? UInt64.max : nextStamp + 1
         expertCache[key] = (loaded, total, nextStamp)
         cacheBytes += total
