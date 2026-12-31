@@ -527,7 +527,7 @@ struct StorageStreamingPanel: View {
             }
             Text("Storage reader + bounded cache prototype")
                 .font(.system(size: 18, weight: .bold, design: .rounded))
-            Text("Inspect GGUF or SafeTensors checkpoints without loading all their weights. The reader streams indexed tensors in bounded chunks and can cache individually named expert tensor groups. Packed GGUF MoE expert tensors are not yet split into per-expert slices.")
+            Text("Inspect GGUF or SafeTensors checkpoints without loading all their weights. The reader streams indexed tensors in bounded chunks and exposes an experimental equal-slice byte reader for packed tensors. It does not identify routed experts, decode quantization, or execute those slices.")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             Button {
                 showImporter = true
