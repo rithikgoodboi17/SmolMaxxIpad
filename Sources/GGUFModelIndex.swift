@@ -136,6 +136,7 @@ private struct GGUFShardHeader {
     let version: UInt32
     let tensors: [StreamingTensorRecord]
     let splitCount: Int
+    let splitIndex: Int?
 }
 
 /// GGUF v2/v3 tensor index with split-file support. Reads metadata and tensor
@@ -191,6 +192,14 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
         for (ordinal, path) in paths.enumerated() {
             let shard = ordinal == 0 ? first : try readShard(path)
             if shard.version != version { throw GGUFIndexError.inconsistentShardVersion }
+            guard shard.splitCount == first.splitCount else {
+                throw GGUFIndexError.inconsistentSplitCount
+            }
+            if first.splitCount > 1 {
+                guard shard.splitIndex == ordinal else {
+                    throw GGUFIndexError.unexpectedSplitIndex(expected: ordinal, actual: shard.splitIndex)
+                }
+            }
             for tensor in shard.tensors {
                 guard all[tensor.id] == nil else { throw GGUFIndexError.duplicateTensor(tensor.id) }
                 all[tensor.id] = tensor
@@ -238,6 +247,7 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
 
         var alignment: UInt64 = 32
         var splitCount = 1
+        var splitIndex: Int?
         for _ in 0..<metadataCount {
             let key = try reader.readString()
             let type = try reader.readUInt32()
@@ -247,10 +257,15 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
                 }
                 alignment = value
             } else if key == "split.count" {
-                guard let value = try reader.readUnsignedInteger(type: type), value <= 9999 else {
+                guard let value = try reader.readUnsignedInteger(type: type), value > 0, value <= 9999 else {
                     throw GGUFIndexError.invalidSplitCount
                 }
                 splitCount = Int(value)
+            } else if key == "split.no" {
+                guard let value = try reader.readUnsignedInteger(type: type), value <= 9998 else {
+                    throw GGUFIndexError.invalidSplitIndex
+                }
+                splitIndex = Int(value)
             } else {
                 try reader.skipMetadataValue(type: type)
             }
@@ -300,7 +315,7 @@ final class GGUFModelIndex: StreamingCheckpointIndex {
                 expertIndex: captureIndex(in: descriptor.name, pattern: #"(?:experts?|expert)\.(\d+)"#)
             ))
         }
-        return GGUFShardHeader(version: version, tensors: records, splitCount: splitCount)
+        return GGUFShardHeader(version: version, tensors: records, splitCount: splitCount, splitIndex: splitIndex)
     }
 
     private static func tensorByteCount(type: UInt32, dimensions: [UInt64], name: String) throws -> UInt64 {
@@ -386,6 +401,9 @@ private enum GGUFIndexError: LocalizedError {
     case expectedFirstSplit
     case missingSplit(String)
     case inconsistentShardVersion
+    case inconsistentSplitCount
+    case invalidSplitIndex
+    case unexpectedSplitIndex(expected: Int, actual: Int?)
     case duplicateTensor(String)
     case invalidAlignment
     case invalidTensorDimensions(String)
@@ -411,6 +429,10 @@ private enum GGUFIndexError: LocalizedError {
         case .expectedFirstSplit: return "Choose the first shard, ending in 00001-of-000NN.gguf."
         case .missingSplit(let name): return "Missing GGUF shard: \(name). Keep all shards in the same folder."
         case .inconsistentShardVersion: return "GGUF split files use different format versions."
+        case .inconsistentSplitCount: return "GGUF split files declare different total shard counts."
+        case .invalidSplitIndex: return "GGUF split index is invalid."
+        case .unexpectedSplitIndex(let expected, let actual):
+            return "GGUF shard order is invalid: expected split index \(expected), found \(actual.map(String.init) ?? "missing")."
         case .duplicateTensor(let name): return "Duplicate tensor name in split GGUF: \(name)."
         case .invalidAlignment: return "GGUF declares invalid tensor alignment."
         case .invalidTensorDimensions(let name): return "Tensor \(name) has unsupported dimensions."
