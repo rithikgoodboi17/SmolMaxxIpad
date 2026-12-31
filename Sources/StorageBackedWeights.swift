@@ -251,7 +251,7 @@ enum StreamingStoreError: LocalizedError {
         case .noLayer(let layer): return "No tensor names were recognized for layer \(layer)."
         case .noExpert(let layer, let expert): return "No tensors were recognized for expert \(expert) in layer \(layer)."
         case .fileSizeUnavailable: return "Could not determine checkpoint file size."
-        case .invalidOuterSlice(let name): return "Tensor \\(name) cannot be divided into the requested equal outer-dimension slice."
+        case .invalidOuterSlice(let name): return "Tensor \(name) cannot be divided into the requested equal outer-dimension slice."
         }
     }
 }
