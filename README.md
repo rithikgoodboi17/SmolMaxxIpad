@@ -13,16 +13,17 @@ A native SwiftUI local-AI workspace for iPadOS. The development branch is experi
 - Experimental Storage-backed Engine Lab under **Models**:
   - Header-only SafeTensors index support, including sharded checkpoints.
   - Header-only GGUF v2/v3 tensor descriptor index, including split GGUF files.
-  - Bounded file reads in chunks (default 4 MiB).
+  - Bounded file reads in chunks (default 4 MiB), plus bounded byte-range reads.
+  - Equal contiguous outer-dimension slice reads for packed tensors when the tensor layout satisfies the API's divisibility assumptions.
   - A bounded LRU cache for separately named expert tensor groups.
   - Basic storage throughput and cache inspection.
 - GitHub Actions build, IPA validation, release publication, and AltStore feed update on the development branch.
 
 ## Important: what large-model streaming does and does not do yet
 
-The Storage-backed Engine Lab is a file-format and I/O prototype. It can index tensor metadata and read tensor byte ranges without reading the entire weight file into a single Data object. It does **not** execute transformer layers, convert streamed quantized tensors into llama.cpp graph inputs, or feed those tensors into token generation.
+The Storage-backed Engine Lab is a file-format and I/O prototype. It can index tensor metadata and read tensor byte ranges without reading the entire weight file into a single Data object. The packed-tensor outer-slice API reads a requested equal contiguous byte slice along the final indexed dimension, in bounded chunks. This is a low-level I/O primitive only: it does not establish how a given GGUF architecture packs experts, identify router-selected expert IDs, dequantize tensor blocks, or execute the resulting weights.
 
-Chat still uses the regular llama.cpp model loader with mmap. Memory mapping is not the same as a deterministic AirLLM-style layer working set or Colibrì-style MoE expert pager. The expert cache only recognises individually named expert groups; common GGUF MoE layouts pack experts into larger tensors, and per-expert slicing/routing is not implemented.
+It does **not** execute transformer layers, convert streamed quantized tensors into llama.cpp graph inputs, or feed those tensors into token generation. Chat still uses the regular llama.cpp model loader with mmap. Memory mapping is not the same as a deterministic AirLLM-style layer working set or Colibrì-style MoE expert pager. The expert cache only recognises individually named expert groups; common GGUF MoE layouts pack experts into larger tensors, and architecture-aware per-expert slicing and routing are not implemented.
 
 Therefore, this version must not be described as capable of generating with 14B/32B models merely because it can inspect their GGUF headers or read parts of their files. No large-model end-to-end streaming inference is implemented or device-validated yet.
 
@@ -52,4 +53,4 @@ CI success verifies that the project compiles and the IPA packages. It does not 
 - Streaming layer execution, MoE expert paging, or multi-device inference.
 - Sustained thermal performance or background server behavior.
 
-The next engineering milestone is a real execution backend that consumes streamed tensor pages during transformer inference, followed by numerical correctness tests against a reference implementation and end-to-end iPad benchmarks.
+The next engineering milestone is architecture-aware streamed tensor execution, followed by numerical correctness tests against a reference implementation and end-to-end iPad benchmarks.
