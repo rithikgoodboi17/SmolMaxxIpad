@@ -438,6 +438,7 @@ private enum GGUFIndexError: LocalizedError {
         case .unsupportedMetadataType(let type): return "GGUF metadata type \(type) is not supported by the header scanner."
         case .invalidSplitCount: return "GGUF split count is invalid."
         case .invalidSplitFilename: return "This split GGUF must use the NAME-00001-of-000NN.gguf naming format."
+        case .filenameSplitCountMismatch: return "GGUF filename shard count does not match the metadata-declared split count."
         case .expectedFirstSplit: return "Choose the first shard, ending in 00001-of-000NN.gguf."
         case .missingSplit(let name): return "Missing GGUF shard: \(name). Keep all shards in the same folder."
         case .inconsistentShardVersion: return "GGUF split files use different format versions."
@@ -453,6 +454,7 @@ private enum GGUFIndexError: LocalizedError {
         case .unsupportedTensorType(let type, let name): return "Tensor \(name) uses unsupported GGML type \(type)."
         case .tensorSizeOverflow(let name): return "Tensor \(name) has a size that overflows the supported range."
         case .fileSizeUnavailable: return "Could not determine GGUF shard size."
+        case .totalWeightSizeOverflow: return "Total GGUF tensor size exceeds the supported 64-bit file-size range."
         case .noTensors: return "No tensor descriptors were found in this GGUF model."
         }
     }
