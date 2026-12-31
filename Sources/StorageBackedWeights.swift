@@ -116,6 +116,9 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
         var records: [String: StreamingTensorRecord] = [:]
         for shard in shardURLs {
             let header = try readHeader(from: shard)
+            // SafeTensors offsets are shard-relative. Reject aliases/overlaps so
+            // two tensor names cannot silently interpret the same payload bytes.
+            var shardRanges: [(start: UInt64, end: UInt64, name: String)] = []
             for (name, value) in header {
                 if name == "__metadata__" { continue }
                 if let weightMap, weightMap[name] != shard.lastPathComponent { continue }
@@ -132,6 +135,7 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
                 let start = offsets[0].uint64Value
                 let end = offsets[1].uint64Value
                 guard end >= start else { throw StreamingStoreError.invalidTensorRange(name) }
+                shardRanges.append((start: start, end: end, name: name))
                 let dataBytes = try dataSectionStart(for: shard)
                 let fileSize = try fileSizeOf(shard)
                 guard dataBytes <= fileSize, end <= fileSize - dataBytes else {
@@ -156,6 +160,18 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
                     layerIndex: captureIndex(in: name, pattern: #"(?:layers|layer|blocks|block|blk|h)\.(\d+)"#),
                     expertIndex: captureIndex(in: name, pattern: #"(?:experts?|expert)\.(\d+)"#)
                 )
+            }
+            let orderedRanges = shardRanges.sorted {
+                $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start
+            }
+            if orderedRanges.count > 1 {
+                for index in 1..<orderedRanges.count {
+                    let previous = orderedRanges[index - 1]
+                    let current = orderedRanges[index]
+                    if current.start < previous.end {
+                        throw StreamingStoreError.invalidTensorRange(current.name)
+                    }
+                }
             }
         }
 
