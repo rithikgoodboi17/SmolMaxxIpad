@@ -55,7 +55,12 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
         self.sourceURL = sourceURL
         self.tensors = tensors
         self.shardCount = shardCount
-        self.totalWeightBytes = tensors.values.reduce(UInt64(0)) { $0 &+ $1.byteCount }
+        var total: UInt64 = 0
+        for tensor in tensors.values {
+            let (next, overflow) = total.addingReportingOverflow(tensor.byteCount)
+            total = overflow ? UInt64.max : next
+        }
+        self.totalWeightBytes = total
     }
 
     static func open(at inputURL: URL) throws -> SafetensorsModelIndex {
@@ -232,6 +237,7 @@ enum StreamingStoreError: LocalizedError {
     case noExpert(layer: Int, expert: Int)
     case fileSizeUnavailable
     case invalidOuterSlice(String)
+    case sizeOverflow
 
     var errorDescription: String? {
         switch self {
@@ -252,6 +258,7 @@ enum StreamingStoreError: LocalizedError {
         case .noExpert(let layer, let expert): return "No tensors were recognized for expert \(expert) in layer \(layer)."
         case .fileSizeUnavailable: return "Could not determine checkpoint file size."
         case .invalidOuterSlice(let name): return "Tensor \(name) cannot be divided into the requested equal outer-dimension slice."
+        case .sizeOverflow: return "The total tensor byte count exceeds the supported 64-bit range."
         }
     }
 }
@@ -344,7 +351,8 @@ final class StorageBackedWeightStore {
             }
             try consume(data, offset)
             lock.lock()
-            diskBytesRead &+= UInt64(data.count)
+            let (next, overflow) = diskBytesRead.addingReportingOverflow(UInt64(data.count))
+            diskBytesRead = overflow ? UInt64.max : next
             lock.unlock()
             remaining -= UInt64(amount)
             offset += UInt64(amount)
@@ -370,20 +378,24 @@ final class StorageBackedWeightStore {
         let key = "\(layer):\(expert)"
         lock.lock()
         if var cached = expertCache[key] {
-            nextStamp &+= 1
+            nextStamp = nextStamp == UInt64.max ? UInt64.max : nextStamp + 1
             cached.stamp = nextStamp
             expertCache[key] = cached
-            hits &+= 1
+            hits = hits == UInt64.max ? UInt64.max : hits + 1
             let result = cached.tensors
             lock.unlock()
             return result
         }
-        misses &+= 1
+        misses = misses == UInt64.max ? UInt64.max : misses + 1
         lock.unlock()
 
         let records = index.tensors(inLayer: layer, expert: expert)
         guard !records.isEmpty else { throw StreamingStoreError.noExpert(layer: layer, expert: expert) }
-        let total = records.reduce(UInt64(0)) { $0 &+ $1.byteCount }
+        let total = try records.reduce(UInt64(0)) { partial, tensor in
+            let (next, overflow) = partial.addingReportingOverflow(tensor.byteCount)
+            guard !overflow else { throw StreamingStoreError.sizeOverflow }
+            return next
+        }
         guard total <= cacheLimitBytes else { return nil }
 
         var loaded: [String: Data] = [:]
@@ -396,11 +408,22 @@ final class StorageBackedWeightStore {
         }
 
         lock.lock()
-        while cacheBytes + total > cacheLimitBytes, let oldest = expertCache.min(by: { $0.value.stamp < $1.value.stamp }) {
+        // A second request may have loaded this expert while this request read from disk.
+        if var cached = expertCache[key] {
+            nextStamp = nextStamp == UInt64.max ? UInt64.max : nextStamp + 1
+            cached.stamp = nextStamp
+            expertCache[key] = cached
+            hits = hits == UInt64.max ? UInt64.max : hits + 1
+            let result = cached.tensors
+            lock.unlock()
+            return result
+        }
+        while cacheBytes > cacheLimitBytes - total,
+              let oldest = expertCache.min(by: { $0.value.stamp < $1.value.stamp }) {
             cacheBytes -= oldest.value.bytes
             expertCache.removeValue(forKey: oldest.key)
         }
-        nextStamp &+= 1
+        nextStamp = nextStamp == UInt64.max ? UInt64.max : nextStamp + 1
         expertCache[key] = (loaded, total, nextStamp)
         cacheBytes += total
         lock.unlock()
