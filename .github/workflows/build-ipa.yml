@@ -39,7 +39,7 @@ jobs:
       - name: Run SafeTensors parser and streaming fixture tests
         run: |
           set -euo pipefail
-          swiftc Sources/StorageBackedWeights.swift Tests/SafeTensorsHarness.swift -o /tmp/safetensors-tests
+          swiftc Sources/GGUFModelIndex.swift Sources/StorageBackedWeights.swift Tests/SafeTensorsHarness.swift -o /tmp/safetensors-tests
           /tmp/safetensors-tests
 
       - name: Build llama.cpp for iOS ARM64 with Metal
