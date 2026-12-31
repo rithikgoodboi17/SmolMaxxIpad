@@ -126,6 +126,9 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
                       let shapeValues = metadata["shape"] as? [NSNumber] else {
                     throw StreamingStoreError.invalidTensorHeader(name)
                 }
+                guard offsets.allSatisfy({ $0.int64Value >= 0 }) else {
+                    throw StreamingStoreError.invalidTensorRange(name)
+                }
                 let start = offsets[0].uint64Value
                 let end = offsets[1].uint64Value
                 guard end >= start else { throw StreamingStoreError.invalidTensorRange(name) }
@@ -134,8 +137,15 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
                 guard dataBytes <= fileSize, end <= fileSize - dataBytes else {
                     throw StreamingStoreError.tensorOutOfBounds(name)
                 }
-                let shape = shapeValues.map { $0.intValue }
-                guard shape.allSatisfy({ $0 >= 0 }) else { throw StreamingStoreError.invalidTensorHeader(name) }
+                let shape = shapeValues.map { $0.int64Value }
+                guard shape.allSatisfy({ $0 >= 0 && $0 <= Int64(Int.max) }) else {
+                    throw StreamingStoreError.invalidTensorHeader(name)
+                }
+                let expectedBytes = try Self.expectedTensorBytes(dtype: dtype, shape: shape, name: name)
+                guard end - start == expectedBytes else {
+                    throw StreamingStoreError.tensorByteCountMismatch(name)
+                }
+                guard records[name] == nil else { throw StreamingStoreError.duplicateTensor(name) }
                 records[name] = StreamingTensorRecord(
                     id: name,
                     shardURL: shard,
@@ -163,6 +173,27 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
 
     func tensors(inLayer layer: Int, expert: Int) -> [StreamingTensorRecord] {
         tensors.values.filter { $0.layerIndex == layer && $0.expertIndex == expert }.sorted { $0.id < $1.id }
+    }
+
+    private static func expectedTensorBytes(dtype: String, shape: [Int64], name: String) throws -> UInt64 {
+        let elementBytes: UInt64
+        switch dtype {
+        case "BOOL", "U8", "I8", "F8_E5M2", "F8_E4M3", "F8_E4M3FN", "F8_E8M0": elementBytes = 1
+        case "F16", "BF16", "I16", "U16": elementBytes = 2
+        case "F32", "I32", "U32": elementBytes = 4
+        case "F64", "I64", "U64": elementBytes = 8
+        default: throw StreamingStoreError.unsupportedTensorDType(name, dtype)
+        }
+        var elements: UInt64 = 1
+        for dimension in shape {
+            let value = UInt64(dimension)
+            let (next, overflow) = elements.multipliedReportingOverflow(by: value)
+            guard !overflow else { throw StreamingStoreError.sizeOverflow }
+            elements = next
+        }
+        let (bytes, overflow) = elements.multipliedReportingOverflow(by: elementBytes)
+        guard !overflow else { throw StreamingStoreError.sizeOverflow }
+        return bytes
     }
 
     private static func findManifest(in directory: URL) throws -> URL? {
@@ -228,6 +259,9 @@ enum StreamingStoreError: LocalizedError {
     case noTensors
     case invalidHeader(String)
     case invalidTensorHeader(String)
+    case unsupportedTensorDType(String, String)
+    case tensorByteCountMismatch(String)
+    case duplicateTensor(String)
     case invalidTensorRange(String)
     case tensorOutOfBounds(String)
     case missingTensors(Int)
@@ -249,6 +283,9 @@ enum StreamingStoreError: LocalizedError {
         case .noTensors: return "No tensor entries were found in the checkpoint headers."
         case .invalidHeader(let file): return "Invalid SafeTensors header in \(file)."
         case .invalidTensorHeader(let name): return "Invalid metadata for tensor \(name)."
+        case .unsupportedTensorDType(let name, let dtype): return "Tensor \(name) uses unsupported SafeTensors dtype \(dtype)."
+        case .tensorByteCountMismatch(let name): return "Tensor \(name) byte range does not match its declared shape and dtype."
+        case .duplicateTensor(let name): return "Tensor \(name) appears more than once across checkpoint shards."
         case .invalidTensorRange(let name): return "Invalid byte range for tensor \(name)."
         case .tensorOutOfBounds(let name): return "Tensor \(name) points outside its shard."
         case .missingTensors(let count): return "\(count) tensors listed in the manifest were not found in their shards."
