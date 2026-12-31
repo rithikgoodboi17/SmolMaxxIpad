@@ -30,6 +30,12 @@ jobs:
       - name: Install build tools
         run: brew install xcodegen cmake ninja
 
+      - name: Run GGUF parser fixture tests
+        run: |
+          set -euo pipefail
+          swiftc Sources/GGUFModelIndex.swift Tests/GGUFIndexHarness.swift -o /tmp/gguf-index-tests
+          /tmp/gguf-index-tests
+
       - name: Build llama.cpp for iOS ARM64 with Metal
         run: |
           set -euo pipefail
