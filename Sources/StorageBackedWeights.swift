@@ -150,7 +150,7 @@ final class SafetensorsModelIndex: StreamingCheckpointIndex {
                     id: name,
                     shardURL: shard,
                     dtype: dtype,
-                    shape: shape,
+                    shape: shape.map(Int.init),
                     dataOffset: dataBytes + start,
                     byteCount: end - start,
                     layerIndex: captureIndex(in: name, pattern: #"(?:layers|layer|blocks|block|blk|h)\.(\d+)"#),
