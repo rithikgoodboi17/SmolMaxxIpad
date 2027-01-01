@@ -70,7 +70,21 @@ final class WorkspaceStore: ObservableObject {
         status = nil
     }
 
+    private func unloadRuntimeForModelChange() {
+        guard engine.isLoaded else {
+            isModelLoaded = false
+            return
+        }
+        engine.unload()
+        isModelLoaded = false
+        runtimeDiagnostics = engine.runtimeDiagnostics
+    }
+
     func importModel(_ source: URL) {
+        guard !isGenerating && !isLoadingModel else {
+            status = "Wait for the current model operation to finish before importing another model."
+            return
+        }
         let granted = source.startAccessingSecurityScopedResource()
         defer { if granted { source.stopAccessingSecurityScopedResource() } }
         guard source.pathExtension.lowercased() == "gguf" else {
@@ -79,10 +93,12 @@ final class WorkspaceStore: ObservableObject {
         }
         do {
             let destination = modelFolder.appendingPathComponent(source.lastPathComponent)
+            // Release mmap and backend allocations before replacing a file that
+            // may currently be selected or mapped by llama.cpp.
+            unloadRuntimeForModelChange()
             if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
             try FileManager.default.copyItem(at: source, to: destination)
             UserDefaults.standard.set(destination.lastPathComponent, forKey: modelKey)
-            isModelLoaded = false
             refreshInstalledModel()
             status = "Model imported. Load it to start local inference."
         } catch { status = "Import failed: \(error.localizedDescription)" }
@@ -131,17 +147,31 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func selectInstalledModel(_ filename: String) {
+        guard !isGenerating && !isLoadingModel else {
+            status = "Wait for the current model operation to finish before switching models."
+            return
+        }
         guard installedModelFilenames.contains(filename) else { return }
+        if UserDefaults.standard.string(forKey: modelKey) == filename {
+            status = isModelLoaded ? "This model is already loaded." : "This model is already selected. Load it to begin."
+            return
+        }
+        unloadRuntimeForModelChange()
         UserDefaults.standard.set(filename, forKey: modelKey)
-        isModelLoaded = false
         refreshInstalledModel()
         status = "Selected \(modelName ?? "model"). Load it to begin."
     }
 
     func deleteModel(_ filename: String) {
+        guard !isGenerating && !isLoadingModel else {
+            status = "Wait for the current model operation to finish before deleting a model."
+            return
+        }
         do {
+            let isSelected = UserDefaults.standard.string(forKey: modelKey) == filename
+            if isSelected { unloadRuntimeForModelChange() }
             try FileManager.default.removeItem(at: modelFolder.appendingPathComponent(filename))
-            if UserDefaults.standard.string(forKey: modelKey) == filename {
+            if isSelected {
                 UserDefaults.standard.removeObject(forKey: modelKey)
                 modelName = nil
                 modelDetail = "Import a GGUF file or browse models"
