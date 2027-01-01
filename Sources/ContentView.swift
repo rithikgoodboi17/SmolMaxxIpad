@@ -509,7 +509,7 @@ struct ContentView: View {
                         Text("256 MB").tag(256)
                         Text("512 MB").tag(512)
                     }
-                    Text("Uses llama.cpp's native experimental cache for compatible Mixture-of-Experts (MoE) GGUF models. Selected experts can be kept in the Metal/device cache while cold experts remain host-backed. This does not stream ordinary dense transformer layers. Dense/shared weights, KV cache, activations and Metal buffers still use memory. If cache setup fails, the app retries once without it; some model placements may still require the cache.")
+                    Text("Uses llama.cpp's native experimental cache for compatible MoE GGUF models. It only caches expert tensors that remain host-backed and belong to layers assigned to a GPU/Metal backend; it is not enabled for every MoE architecture or placement. The requested budget is split across eligible devices/layers and is not proof that any experts were cached. Large prompt batches may still upload experts. This does not stream ordinary dense transformer layers. Dense/shared weights, KV cache, activations and Metal buffers still use memory. If cache setup fails, the app retries once without it; models that require a cache may still fail.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Extended memory diagnostics") {

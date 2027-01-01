@@ -72,3 +72,8 @@ CI success verifies that the project compiles and the IPA packages. It does not 
 - Sustained thermal performance or background server behavior.
 
 The next engineering milestone is architecture-aware streamed tensor execution, followed by numerical correctness tests against a reference implementation and end-to-end iPad benchmarks.
+
+
+## MoE cache caveats
+
+The optional llama.cpp v1.2.0 MoE cache is placement-dependent: it only covers eligible host-backed expert tensors on layers assigned to a participating GPU/Metal backend. A nonzero budget is a request, not proof that layers or experts were cached. The budget is divided among eligible device/layer groups; large prompt batches may still upload experts. The app does not yet expose llama.cpp's runtime cache layer/slot/hit/miss diagnostics. This feature is experimental and does not implement dense AirLLM-style layer streaming.
