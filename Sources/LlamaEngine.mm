@@ -4,8 +4,42 @@
 #include <string>
 #include <vector>
 #include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
 
 
+
+static std::mutex smol_log_mutex;
+static std::string smol_log_buffer;
+static constexpr size_t SMOL_LOG_LIMIT = 64 * 1024;
+
+static void smol_llama_log(enum ggml_log_level, const char * text, void *) {
+    if (!text) return;
+    fputs(text, stderr);
+    std::lock_guard<std::mutex> lock(smol_log_mutex);
+    const size_t length = strlen(text);
+    if (length >= SMOL_LOG_LIMIT) {
+        smol_log_buffer.assign(text + length - SMOL_LOG_LIMIT, SMOL_LOG_LIMIT);
+        return;
+    }
+    if (smol_log_buffer.size() + length > SMOL_LOG_LIMIT) {
+        smol_log_buffer.erase(0, smol_log_buffer.size() + length - SMOL_LOG_LIMIT);
+    }
+    smol_log_buffer.append(text, length);
+}
+
+static void smol_clear_runtime_logs() {
+    std::lock_guard<std::mutex> lock(smol_log_mutex);
+    smol_log_buffer.clear();
+}
+
+static NSString * smol_runtime_logs_snapshot() {
+    std::lock_guard<std::mutex> lock(smol_log_mutex);
+    return [[NSString alloc] initWithBytes:smol_log_buffer.data()
+                                    length:smol_log_buffer.size()
+                                  encoding:NSUTF8StringEncoding] ?: @"";
+}
 
 static bool smol_model_has_moe_experts(const llama_model *model) {
     if (!model) return false;
@@ -34,14 +68,19 @@ static bool smol_model_has_moe_experts(const llama_model *model) {
     if ((self = [super init])) {
         _model = nullptr; _context = nullptr; _sampler = nullptr;
         _cancelled.store(false); _description = @"No model loaded";
+        // llama.cpp logging is process-global. Install one collector once.
+        static std::once_flag loggerOnce;
+        std::call_once(loggerOnce, [] { llama_log_set(smol_llama_log, nullptr); });
         llama_backend_init();
     }
     return self;
 }
 - (BOOL)isLoaded { return _model != nullptr && _context != nullptr; }
 - (NSString *)modelDescription { return _description; }
+- (NSString *)runtimeDiagnostics { return smol_runtime_logs_snapshot(); }
 - (BOOL)loadModelAtPath:(NSString *)path contextSize:(uint32_t)contextSize gpuLayers:(int32_t)gpuLayers threads:(int32_t)threads moeCacheSizeMB:(uint32_t)moeCacheSizeMB error:(NSError **)error {
     [self unload];
+    smol_clear_runtime_logs();
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = gpuLayers < 0 ? -1 : gpuLayers;
     mp.load_mode = LLAMA_LOAD_MODE_MMAP;

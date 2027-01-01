@@ -14,6 +14,7 @@ final class WorkspaceStore: ObservableObject {
     @Published var modelName: String?
     @Published var modelDetail = "Import a GGUF file or browse models"
     @Published var status: String?
+    @Published var runtimeDiagnostics = "No llama.cpp diagnostics captured yet."
     @Published var isModelLoaded = false
     @Published var isGenerating = false
     @Published var isLoadingModel = false
@@ -171,6 +172,7 @@ final class WorkspaceStore: ObservableObject {
                     self.isLoadingModel = false
                     self.isModelLoaded = true
                     self.status = runtime.modelDescription
+                    self.runtimeDiagnostics = runtime.runtimeDiagnostics
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -241,6 +243,7 @@ final class WorkspaceStore: ObservableObject {
                     else { self.messages[index].text = answer }
                 }
                 self.persist()
+                self.runtimeDiagnostics = runtime.runtimeDiagnostics
                 let elapsed = max(Date().timeIntervalSince(generationStarted), 0.001)
                 if emittedPieces > 0 {
                     let measuredSpeed = Double(emittedPieces) / elapsed

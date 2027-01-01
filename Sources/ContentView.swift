@@ -502,6 +502,14 @@ struct ContentView: View {
                     Toggle("Auto-load last selected model", isOn: $autoLoadLastModel)
                     Text("The app remembers this preference; automatic launch loading is not yet implemented.").font(.footnote).foregroundStyle(.secondary)
                 }
+                Section("llama.cpp runtime diagnostics") {
+                    Text(store.runtimeDiagnostics.isEmpty ? "No runtime messages captured yet." : store.runtimeDiagnostics)
+                        .font(.system(.caption2, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Includes model/backend placement and MoE cache initialization messages. Hit/miss totals are normally emitted when the model context is destroyed, so they may not appear until the model is unloaded.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("MoE expert cache · experimental") {
                     Picker("Device cache budget", selection: $moeCacheSizeMB) {
                         Text("Off").tag(0)
