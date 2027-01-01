@@ -45,6 +45,17 @@ static bool smol_model_has_moe_experts(const llama_model *model) {
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = gpuLayers < 0 ? -1 : gpuLayers;
     mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+    // Match llama.cpp's -cmoe placement: keep MoE expert tensors in the CPU
+    // buffer so the native context cache can copy routed experts to Metal.
+    // The override is harmless for dense models (no tensor names match).
+    static const char moeExpertTensorPattern[] = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+    llama_model_tensor_buft_override moeExpertOverrides[] = {
+        {moeExpertTensorPattern, ggml_backend_cpu_buffer_type()},
+        {nullptr, nullptr}
+    };
+    if (moeCacheSizeMB > 0) {
+        mp.tensor_buft_overrides = moeExpertOverrides;
+    }
     std::string p(path.UTF8String ?: "");
     _model = llama_model_load_from_file(p.c_str(), mp);
     if (!_model) {

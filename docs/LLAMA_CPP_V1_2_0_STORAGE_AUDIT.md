@@ -43,7 +43,7 @@ Relevant source:
 
 ## Implementation decision in SmolMaxxIpad
 
-The app now exposes an opt-in 128/256/512 MiB native MoE cache budget. It checks the loaded GGUF metadata for `general.architecture` plus `<architecture>.expert_count` and passes the budget only for MoE models. The cache miss CPU share remains zero. If cache context creation fails, it retries once with the cache disabled; if the model placement requires a cache, that second attempt may still fail and the error is reported.
+When the user opts into a nonzero cache budget, the app now applies llama.cpp's same expert tensor buffer override pattern as its CLI -cmoe option (\\.ffn_(up|down|gate|gate_up)_(ch|)exps), assigning matching expert tensors to the CPU backend buffer before model loading. This is necessary for the native cache to see host-backed expert weights; merely setting llama_context_params.moe_cache_size is not enough to request that placement. The app then exposes an opt-in 128/256/512 MiB native MoE cache budget. It checks the loaded GGUF metadata for `general.architecture` plus `<architecture>.expert_count` and passes the budget only for MoE models. The cache miss CPU share remains zero. If cache context creation fails, it retries once with the cache disabled; if the model placement requires a cache, that second attempt may still fail and the error is reported.
 
 The UI and model status describe this as an experimental cache budget request, not proof that a particular tensor/layer was cached. The setting is off by default. This is a narrow native llama.cpp integration toward the MoE paging goal; it does not implement AirLLM-style dense layer streaming and does not connect the separate Swift storage prototype to dense inference.
 
