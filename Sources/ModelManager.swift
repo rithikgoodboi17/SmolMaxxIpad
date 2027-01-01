@@ -184,6 +184,17 @@ final class WorkspaceStore: ObservableObject {
         }
     }
 
+    func unloadModel() {
+        guard !isGenerating && !isLoadingModel else {
+            status = "Wait for the current model operation to finish before unloading."
+            return
+        }
+        engine.unload()
+        isModelLoaded = false
+        runtimeDiagnostics = engine.runtimeDiagnostics
+        status = "Model unloaded. Final llama.cpp cache diagnostics captured."
+    }
+
     func generate(_ prompt: String, contextSize: Int, maxTokens: Int, temperature: Double) {
         guard !isLoadingModel else { status = "Wait for the model to finish loading."; return }
         guard isModelLoaded else { status = "Load your GGUF model before starting a conversation."; return }

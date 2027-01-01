@@ -503,6 +503,10 @@ struct ContentView: View {
                     Text("The app remembers this preference; automatic launch loading is not yet implemented.").font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("llama.cpp runtime diagnostics") {
+                    Button("Unload model & finalize cache statistics", systemImage: "eject") {
+                        store.unloadModel()
+                    }
+                    .disabled(!store.isModelLoaded || store.isGenerating || store.isLoadingModel)
                     Text(store.runtimeDiagnostics.isEmpty ? "No runtime messages captured yet." : store.runtimeDiagnostics)
                         .font(.system(.caption2, design: .monospaced))
                         .textSelection(.enabled)
