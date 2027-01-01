@@ -71,10 +71,8 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private func unloadRuntimeForModelChange() {
-        guard engine.isLoaded else {
-            isModelLoaded = false
-            return
-        }
+        // LlamaEngine.unload() is safe when no model is loaded and avoids
+        // depending on Objective-C getter naming across Swift importer versions.
         engine.unload()
         isModelLoaded = false
         runtimeDiagnostics = engine.runtimeDiagnostics
