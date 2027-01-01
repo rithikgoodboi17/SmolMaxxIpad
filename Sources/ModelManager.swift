@@ -212,6 +212,7 @@ final class WorkspaceStore: ObservableObject {
                 DispatchQueue.main.async {
                     self.isLoadingModel = false
                     self.isModelLoaded = false
+                    self.runtimeDiagnostics = runtime.runtimeDiagnostics
                     self.status = "Model load failed: \(error.localizedDescription)"
                 }
             }
