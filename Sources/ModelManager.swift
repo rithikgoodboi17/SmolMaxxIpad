@@ -91,6 +91,12 @@ final class WorkspaceStore: ObservableObject {
         }
         do {
             let destination = modelFolder.appendingPathComponent(source.lastPathComponent)
+            if source.standardizedFileURL == destination.standardizedFileURL {
+                UserDefaults.standard.set(destination.lastPathComponent, forKey: modelKey)
+                refreshInstalledModel()
+                status = "This GGUF is already in your Models folder and is now selected."
+                return
+            }
             // Release mmap and backend allocations before replacing a file that
             // may currently be selected or mapped by llama.cpp.
             unloadRuntimeForModelChange()
