@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var modelSearch = ""
     @AppStorage("smolmax.context.tokens") private var contextTokens = 2048
     @AppStorage("smolmax.gpu.layers") private var gpuLayers = 0
+    @AppStorage("smolmax.moe.cache.mb") private var moeCacheSizeMB = 0
     @AppStorage("smolmax.thinking.mode") private var thinkingMode = "Balanced"
     @AppStorage("smolmax.temperature") private var temperature = 0.7
     @AppStorage("smolmax.max.output") private var maxOutput = 512
@@ -148,7 +149,7 @@ struct ContentView: View {
                             .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 8).background(accent.opacity(0.12), in: Capsule())
                     }
                     if store.modelName != nil {
-                        Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers) } label: {
+                        Button { store.loadModel(contextSize: contextTokens, gpuLayers: gpuLayers == 0 ? 8 : gpuLayers, moeCacheSizeMB: moeCacheSizeMB) } label: {
                             HStack(spacing: 5) {
                                 if store.isLoadingModel { ProgressView().controlSize(.mini) }
                                 Text(store.isLoadingModel ? "Loading…" : (store.isModelLoaded ? "Loaded" : "Load model")).font(.system(size: 10, weight: .semibold))
@@ -500,6 +501,16 @@ struct ContentView: View {
                     }
                     Toggle("Auto-load last selected model", isOn: $autoLoadLastModel)
                     Text("The app remembers this preference; automatic launch loading is not yet implemented.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("MoE expert cache · experimental") {
+                    Picker("Device cache budget", selection: $moeCacheSizeMB) {
+                        Text("Off").tag(0)
+                        Text("128 MB").tag(128)
+                        Text("256 MB").tag(256)
+                        Text("512 MB").tag(512)
+                    }
+                    Text("Uses llama.cpp's native experimental cache for compatible Mixture-of-Experts (MoE) GGUF models. Selected experts can be kept in the Metal/device cache while cold experts remain host-backed. This does not stream ordinary dense transformer layers. Dense/shared weights, KV cache, activations and Metal buffers still use memory. If cache setup fails, the app retries once without it; some model placements may still require the cache.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("Extended memory diagnostics") {
                     LabeledContent("Device physical memory", value: ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory))

@@ -150,7 +150,7 @@ final class WorkspaceStore: ObservableObject {
         } catch { status = "Could not delete model: \(error.localizedDescription)" }
     }
 
-    func loadModel(contextSize: Int, gpuLayers: Int) {
+    func loadModel(contextSize: Int, gpuLayers: Int, moeCacheSizeMB: Int = 0) {
         guard let filename = UserDefaults.standard.string(forKey: modelKey) else {
             status = "Choose or download a GGUF model first."
             return
@@ -166,7 +166,7 @@ final class WorkspaceStore: ObservableObject {
         let runtime = engine
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4)
+                try runtime.loadModel(atPath: url.path, contextSize: UInt32(contextSize), gpuLayers: Int32(gpuLayers), threads: 4, moeCacheSizeMB: UInt32(max(0, moeCacheSizeMB)))
                 DispatchQueue.main.async {
                     self.isLoadingModel = false
                     self.isModelLoaded = true

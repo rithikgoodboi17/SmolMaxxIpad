@@ -3,6 +3,25 @@
 #include <atomic>
 #include <string>
 #include <vector>
+#include <cstdlib>
+
+
+
+static bool smol_model_has_moe_experts(const llama_model *model) {
+    if (!model) return false;
+    char architecture[128] = {};
+    if (llama_model_meta_val_str(model, "general.architecture", architecture, sizeof(architecture)) <= 0) {
+        return false;
+    }
+    const std::string expertCountKey = std::string(architecture) + ".expert_count";
+    char expertCountText[64] = {};
+    if (llama_model_meta_val_str(model, expertCountKey.c_str(), expertCountText, sizeof(expertCountText)) <= 0) {
+        return false;
+    }
+    char *end = nullptr;
+    const long long expertCount = std::strtoll(expertCountText, &end, 10);
+    return end != expertCountText && expertCount > 0;
+}
 
 @implementation LlamaEngine {
     llama_model *_model;
@@ -21,7 +40,7 @@
 }
 - (BOOL)isLoaded { return _model != nullptr && _context != nullptr; }
 - (NSString *)modelDescription { return _description; }
-- (BOOL)loadModelAtPath:(NSString *)path contextSize:(uint32_t)contextSize gpuLayers:(int32_t)gpuLayers threads:(int32_t)threads error:(NSError **)error {
+- (BOOL)loadModelAtPath:(NSString *)path contextSize:(uint32_t)contextSize gpuLayers:(int32_t)gpuLayers threads:(int32_t)threads moeCacheSizeMB:(uint32_t)moeCacheSizeMB error:(NSError **)error {
     [self unload];
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = gpuLayers < 0 ? -1 : gpuLayers;
@@ -39,13 +58,42 @@
     cp.n_threads = threads > 0 ? threads : 4;
     cp.n_threads_batch = cp.n_threads;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+
+    // llama.cpp v1.2.0 has a native experimental MoE expert cache. It only
+    // applies to compatible MoE tensors/layer placements; it is not dense
+    // layer streaming. Keep it opt-in and never pass it to dense models.
+    const bool modelHasMoEExperts = smol_model_has_moe_experts(_model);
+    const size_t requestedMoECacheBytes = modelHasMoEExperts
+        ? (size_t)moeCacheSizeMB * 1024ull * 1024ull
+        : 0;
+    cp.moe_cache_size = requestedMoECacheBytes;
+    cp.moe_cache_cpu_share = 0.0f;
+
     _context = llama_init_from_model(_model, cp);
+    bool usedMoECacheFallback = false;
+    if (!_context && requestedMoECacheBytes > 0) {
+        // A model/backend may not support this experimental cache placement.
+        // Retry with the normal llama.cpp context so opting in does not make
+        // a model unusable when its cache cannot be initialized.
+        cp.moe_cache_size = 0;
+        _context = llama_init_from_model(_model, cp);
+        usedMoECacheFallback = (_context != nullptr);
+    }
     if (!_context) {
         llama_model_free(_model); _model = nullptr;
-        if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Llama" code:2 userInfo:@{NSLocalizedDescriptionKey:@"The model loaded, but its context could not be allocated. Try a smaller context window or model."}];
+        if (error) *error = [NSError errorWithDomain:@"SmolMaxx.Llama" code:2 userInfo:@{NSLocalizedDescriptionKey:@"The model loaded, but its context could not be allocated. Try a smaller context window or model, or reduce the experimental MoE cache budget."}];
         return NO;
     }
-    _description = [NSString stringWithFormat:@"Loaded · %llu parameters · mmap", (unsigned long long)llama_model_n_params(_model)];
+
+    NSString *cacheStatus = @"";
+    if (moeCacheSizeMB > 0 && !modelHasMoEExperts) {
+        cacheStatus = @" · MoE cache skipped (dense model)";
+    } else if (requestedMoECacheBytes > 0 && usedMoECacheFallback) {
+        cacheStatus = @" · MoE cache unavailable; loaded without cache";
+    } else if (requestedMoECacheBytes > 0) {
+        cacheStatus = [NSString stringWithFormat:@" · MoE cache budget requested: %u MiB", moeCacheSizeMB];
+    }
+    _description = [NSString stringWithFormat:@"Loaded · %llu parameters · mmap%@", (unsigned long long)llama_model_n_params(_model), cacheStatus];
     return YES;
 }
 - (NSString *)formatChatMessages:(NSArray<NSDictionary<NSString *,NSString *> *> *)messages error:(NSError **)error {
