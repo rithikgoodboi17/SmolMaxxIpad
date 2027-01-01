@@ -74,9 +74,10 @@ CI success verifies that the project compiles and the IPA packages. It does not 
 The next engineering milestone is architecture-aware streamed tensor execution, followed by numerical correctness tests against a reference implementation and end-to-end iPad benchmarks.
 
 
-## MoE cache caveats
+## Reading MoE cache diagnostics
 
-The optional llama.cpp v1.2.0 MoE cache is placement-dependent: it only covers eligible host-backed expert tensors on layers assigned to a participating GPU/Metal backend. A nonzero budget is a request, not proof that layers or experts were cached. The budget is divided among eligible device/layer groups; large prompt batches may still upload experts. The app does not yet expose llama.cpp's runtime cache layer/slot/hit/miss diagnostics. This feature is experimental and does not implement dense AirLLM-style layer streaming.
+Open Settings → llama.cpp runtime diagnostics to inspect the captured llama.cpp log tail. Look for cache initialization lines reporting participating layers, slots, and direct-I/O decisions. After generation, use **Unload model & finalize cache statistics**; llama.cpp normally prints hit, miss and upload totals during context destruction. The collector is bounded to the latest 64 KiB, so very long logs can be truncated. If no cache initialization lines appear, do not infer that the requested budget was used. These logs still need to be checked on the target iPad with a known-compatible MoE model.
+
 
 
 When the experimental MoE cache is enabled, the loader also applies llama.cpp's CPU expert tensor buffer override (the same placement pattern as CLI -cmoe) before model loading. This is required for host-backed experts to be eligible for the native device cache. It remains model/placement dependent and requires real iPad validation.
